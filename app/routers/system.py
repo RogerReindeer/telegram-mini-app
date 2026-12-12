@@ -81,7 +81,7 @@ def ready() -> JSONResponse:
             "reader_test_purchases": bool(getattr(settings, "reader_test_purchases_enabled", False)),
         },
     }
-    return JSONResponse(payload, status_code=200 if is_ready else 503)
+    return JSONResponse(payload, status_code=200 if is_ready else 503, headers={"Access-Control-Allow-Origin": "*"})
 
 
 @router.get("/version")

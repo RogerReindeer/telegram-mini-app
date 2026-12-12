@@ -6240,7 +6240,7 @@ body[data-reader-theme="dark"] .chapter-support-level-option {
 .admin-logout-form { margin: 0; align-self: center; }
 .admin-logout-form button { border: 0; border-radius: 12px; padding: 9px 13px; font: inherit; font-weight: 700; cursor: pointer; background: var(--card-bg, rgba(255,255,255,.7)); color: inherit; box-shadow: inset 0 0 0 1px rgba(127,127,127,.18); }
 
-/* Reader Coins wallet: compact entry point to the Qinghe purchase flow. */
+/* Legacy wallet styles (unused). */
 .library-wallet-card {
   display: flex;
   align-items: center;
@@ -7271,3 +7271,18 @@ body[data-site-theme="dark"].page-library .library-filter-tag-search input {
 @media (prefers-reduced-motion: reduce) {
   body.page-library .library-filter-panel { animation: none !important; }
 }
+
+/* v260: low-cost tactile feedback and accessible keyboard focus. */
+:where(.library-card, .chapter-row, .novel-subscription-purchase, .chapter-access-secondary-button, .zb-access-retry):focus-visible {
+  outline: 2px solid var(--accent, #e87939);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.chapter-row, .library-book-card, .chapter-access-purchase-button, .novel-subscription-purchase) {
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+.novel-subscription-purchase { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

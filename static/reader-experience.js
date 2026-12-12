@@ -618,7 +618,7 @@
 
   function readJson(key, fallback) {
     try {
-      const raw = window.localStorage.getItem(key);
+      const raw = window.localStorage.getItem(window.ZEFIRKI_USER_STORAGE_KEY ? window.ZEFIRKI_USER_STORAGE_KEY(key) : key);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
       return parsed == null ? fallback : parsed;
@@ -628,7 +628,7 @@
   }
 
   function writeJson(key, value) {
-    try { window.localStorage.setItem(key, JSON.stringify(value)); }
+    try { window.localStorage.setItem(window.ZEFIRKI_USER_STORAGE_KEY ? window.ZEFIRKI_USER_STORAGE_KEY(key) : key, JSON.stringify(value)); }
     catch (error) {}
   }
 
@@ -741,7 +741,7 @@
       availableChapters: available,
       progressLabel: available > 0 ? `Глава ${Math.min(chapterIndex + 1, available)} из ${available}` : `Глава ${chapterIndex + 1}`,
       scrollPosition: progress,
-      scrollPositionPx: Math.max(0, Math.round(window.scrollY)),
+      scrollPositionPx: Math.max(0, Math.round(-element.getBoundingClientRect().top)),
       updatedAt: Date.now(),
       continueUrl: `/chapter/${encodeURIComponent(String(chapterId))}`,
     };
@@ -754,26 +754,7 @@
     if (!item || !item.novelId || !item.chapterId) return;
     const viewer = window.ZEFIRKI_VIEWER || {};
     if (!viewer || (!viewer.user_id && !viewer.userId && !viewer.telegram_id && !viewer.telegramId)) return;
-    const payload = {
-      novel_id: Number(item.novelId),
-      novel_slug: item.novelSlug || "",
-      novel_title: item.novelTitle || "",
-      cover_url: item.coverUrl || "",
-      chapter_id: item.chapterId,
-      chapter_title: item.chapterTitle || "",
-      chapter_index: Number(item.chapterIndex || 0),
-      available_chapters: Number(item.availableChapters || 0),
-      scroll_position: Number(item.scrollPosition || 0),
-      scroll_position_px: Math.max(0, Math.round(Number(item.scrollPositionPx || 0))),
-      completed: Number(item.scrollPosition || 0) >= 0.9,
-      read_chapter_ids: Array.isArray(readIds) ? readIds.slice(-3000) : [],
-    };
-    window.fetch("/api/user/progress", {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }).catch(function () {});
+    if (window.ZEFIRKI_SAVE_PROGRESS) window.ZEFIRKI_SAVE_PROGRESS(item, readIds).catch(function () {});
   }
 
   function updateFloatingChapterNavigation(element) {
@@ -816,10 +797,12 @@
 
   function saveVisibleProgress(element, options) {
     updateFloatingChapterNavigation(element);
+    if (!window.ZEFIRKI_STATE_HYDRATED) return;
+    if (document.querySelector("[data-chapter-load-error]") && document.querySelector("[data-chapter-cached-note]")?.hidden !== false) return;
     const item = buildHistoryItemFromElement(element);
     if (!item) return;
     document.dispatchEvent(new CustomEvent("zefirki:analytics-progress", { detail: item }));
-    const readIds = saveReadChapterId(item.chapterId);
+    const readIds = item.scrollPosition >= 0.9 ? saveReadChapterId(item.chapterId) : readJson(READ_KEY, []);
     const history = Array.isArray(readJson(HISTORY_KEY, [])) ? readJson(HISTORY_KEY, []) : [];
     const next = history.filter(function (entry) { return String(entry.novelId) !== String(item.novelId); }).concat(item).slice(-50);
     writeJson(HISTORY_KEY, next);
@@ -835,7 +818,7 @@
         serverTimer = null;
         const current = getCurrentVisibleChapterElement();
         const currentItem = buildHistoryItemFromElement(current);
-        if (currentItem) putProgressToServer(currentItem, saveReadChapterId(currentItem.chapterId));
+        if (currentItem) putProgressToServer(currentItem, currentItem.scrollPosition >= 0.9 ? saveReadChapterId(currentItem.chapterId) : readJson(READ_KEY, []));
       }, 5000);
     }
   }
@@ -933,6 +916,7 @@
       observeAll();
       document.addEventListener("zefirki:chapter-appended", observeAll);
     }
+    document.addEventListener("zefirki:state-hydrated", onScroll);
     window.setTimeout(onScroll, 600);
   }
 
@@ -1206,7 +1190,7 @@
 
   function readHistory() {
     try {
-      const value = JSON.parse(window.localStorage.getItem(READING_HISTORY_KEY) || "[]");
+      const value = JSON.parse(window.localStorage.getItem(window.ZEFIRKI_USER_STORAGE_KEY ? window.ZEFIRKI_USER_STORAGE_KEY(READING_HISTORY_KEY) : READING_HISTORY_KEY) || "[]");
       return Array.isArray(value) ? value : [];
     } catch (error) {
       return [];

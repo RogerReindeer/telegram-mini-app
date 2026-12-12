@@ -796,8 +796,10 @@ def _guard_full_snapshot_prune(novels: list[dict[str, Any]], chapters: list[dict
             return 0.0
         return max(0.0, (existing_count - incoming_count) / existing_count)
 
-    novel_ratio = removed_ratio(len(existing_novels), len(incoming_novel_ids))
-    chapter_ratio = removed_ratio(len(existing_chapters), len(incoming_chapter_ids))
+    old_novel_ids = {to_int(row.get("novel_id"), 0) for row in existing_novels}
+    old_chapter_ids = {clean_value(row.get("chapter_id")) for row in existing_chapters}
+    novel_ratio = removed_ratio(len(old_novel_ids), len(old_novel_ids & incoming_novel_ids))
+    chapter_ratio = removed_ratio(len(old_chapter_ids), len(old_chapter_ids & incoming_chapter_ids))
     limit = max(0.0, min(0.95, float(settings.sync_max_prune_ratio or 0.35)))
     suspicious = (len(existing_novels) >= 5 and novel_ratio > limit) or (len(existing_chapters) >= 20 and chapter_ratio > limit)
     if suspicious:

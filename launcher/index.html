@@ -64,7 +64,7 @@
     (() => {
       "use strict";
       const BACKEND_ORIGIN = "https://telegram-mini-app-fwq0.onrender.com";
-      const HEALTH_URL = `${BACKEND_ORIGIN}/health`;
+      const HEALTH_URL = `${BACKEND_ORIGIN}/ready`;
       const loader = document.getElementById("loader");
       const themeColor = document.getElementById("themeColor");
       let runId = 0;
@@ -138,7 +138,7 @@
           });
           if (!response.ok) return false;
           const payload = await response.json();
-          return Boolean(payload && payload.status === "ok");
+          return Boolean(payload && payload.status === "ready");
         } catch (_) {
           return false;
         } finally {

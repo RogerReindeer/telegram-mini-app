@@ -15,12 +15,12 @@ def test_render_commit_drives_default_version(monkeypatch):
     assert _app_version() == "git-abcdef123456"
 
 
-def test_test_purchase_mode_automatically_enables_reader_coins_ui(monkeypatch):
+def test_test_purchase_mode_cannot_enable_reader_coins_ui(monkeypatch):
     monkeypatch.setenv("READER_COINS_ENABLED", "false")
     monkeypatch.setenv("READER_COIN_GRANTS_ENABLED", "false")
     monkeypatch.setenv("READER_TEST_FREE_COINS_ENABLED", "true")
     monkeypatch.setenv("READER_TEST_PURCHASES_ENABLED", "true")
-    assert _reader_coins_feature_enabled() is True
+    assert _reader_coins_feature_enabled() is False
 
 
 def test_reader_coins_ui_stays_disabled_when_every_mode_is_off(monkeypatch):
@@ -35,10 +35,10 @@ def test_reader_coins_ui_stays_disabled_when_every_mode_is_off(monkeypatch):
     assert _reader_coins_feature_enabled() is False
 
 
-def test_production_store_mode_automatically_enables_reader_coins_ui(monkeypatch):
+def test_production_store_mode_cannot_enable_reader_coins_ui(monkeypatch):
     monkeypatch.setenv("READER_COINS_ENABLED", "false")
     monkeypatch.setenv("READER_STORE_PURCHASES_ENABLED", "true")
     monkeypatch.setenv("READER_COIN_GRANTS_ENABLED", "false")
     monkeypatch.setenv("READER_TEST_FREE_COINS_ENABLED", "false")
     monkeypatch.setenv("READER_TEST_PURCHASES_ENABLED", "false")
-    assert _reader_coins_feature_enabled() is True
+    assert _reader_coins_feature_enabled() is False

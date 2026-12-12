@@ -132,6 +132,8 @@ def b64url_decode(data: str) -> bytes:
 
 
 def make_session_token(viewer: dict[str, Any]) -> str:
+    if APP_ENV == "production" and not settings.session_secret:
+        raise HTTPException(status_code=503, detail="SESSION_SECRET не настроен")
     payload = {
         "user_id": int(viewer["user_id"]),
         "first_name": str(viewer.get("first_name") or "")[:120],
@@ -139,7 +141,7 @@ def make_session_token(viewer: dict[str, Any]) -> str:
         "role": str(viewer.get("role") or "guest"),
         "app_access": bool(viewer.get("app_access")),
         "app_access_source": str(viewer.get("app_access_source") or ""),
-        "auth_version": 2,
+        "auth_version": 4,
         "exp": int(time.time()) + AUTH_SESSION_TTL_SECONDS,
     }
     body = b64url_encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
@@ -148,7 +150,7 @@ def make_session_token(viewer: dict[str, Any]) -> str:
 
 
 def parse_session_token(token: str) -> dict[str, Any] | None:
-    if not token or "." not in token:
+    if (APP_ENV == "production" and not settings.session_secret) or not token or "." not in token:
         return None
     body, signature = token.split(".", 1)
     expected = b64url_encode(hmac.new(SESSION_SECRET, body.encode("ascii"), hashlib.sha256).digest())
@@ -157,6 +159,8 @@ def parse_session_token(token: str) -> dict[str, Any] | None:
     try:
         payload = json.loads(b64url_decode(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or payload.get("auth_version") != 4:
         return None
     if int(payload.get("exp") or 0) < int(time.time()):
         return None
@@ -187,6 +191,11 @@ def viewer_from_request(request: Request) -> dict[str, Any]:
         return admin_preview_viewer(source="reader_preview")
     session = parse_session_token(request.cookies.get(AUTH_COOKIE_NAME, ""))
     if session:
+        cached = _membership_cache.get(int(session["user_id"]))
+        if cached and cached[0] > time.time():
+            profile = cached[1]
+            session.update(role=profile["role"], app_access=bool(profile["app_access"]),
+                           app_access_source=profile.get("app_access_source", ""))
         return session
     # A successful /admin/login creates a separate signed HttpOnly cookie.
     # It deliberately unlocks browser QA of the reader without creating a fake
@@ -344,7 +353,7 @@ def get_active_external_subscriptions(user_id: int) -> list[dict[str, Any]]:
     now = utc_now()
     active = []
     for row in rows:
-        if clean_value(row.get("provider")).lower() not in {"boosty", "reader_coins"}:
+        if clean_value(row.get("provider")).lower() not in {"boosty"}:
             continue
         expires = parse_iso_datetime(row.get("expires_at"))
         if row.get("status") not in {"active", "cancelling"}:
@@ -655,6 +664,9 @@ def resolve_access_profile(
         traveler_groups = traveler_future.result()
     keeper_group = first_active_group(keeper_groups) or (keeper_groups[0] if keeper_groups else telegram_membership_details("", user_id, label="📜 Хранитель свитков", role="keeper"))
     traveler_group = first_active_group(traveler_groups) or (traveler_groups[0] if traveler_groups else telegram_membership_details("", user_id, label="🌱 Странствующий читатель", role="traveler"))
+    groups = [main_group, *keeper_groups, *traveler_groups]
+    if any(group.get("configured") and not group.get("ok") for group in groups):
+        raise HTTPException(status_code=503, detail="Проверка Telegram временно недоступна")
     external_rows = get_active_external_subscriptions(user_id)
     external_role = subscription_role_from_rows(external_rows)
     group_role = "keeper" if any(group.get("active") for group in keeper_groups) else ("traveler" if any(group.get("active") for group in traveler_groups) else "guest")
@@ -799,5 +811,5 @@ def authenticate_telegram_viewer(init_data: str, force_refresh: bool = True) -> 
         "role": clean_value(profile.get("role")) or "guest",
         "app_access": bool(profile.get("app_access")),
         "app_access_source": clean_value(profile.get("app_access_source")),
-        "auth_version": 2,
+        "auth_version": 4,
     }

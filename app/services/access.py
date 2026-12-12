@@ -859,7 +859,7 @@ def chapter_toc_notice(decision: AccessDecision) -> dict[str, str]:
             "class_name": "chapter-access-subscription",
         }
     if status in {"full_book_entitlement", "chapter_entitlement"}:
-        hint = "Доступ к книге куплен отдельно" if status == "full_book_entitlement" else "Глава куплена за Монетки"
+        hint = "Доступ к книге куплен отдельно" if status == "full_book_entitlement" else "Глава открыта отдельно"
         return {"label": "Открыта покупкой", "hint": hint, "class_name": "chapter-access-public"}
     if status == "free_scheduled":
         return {

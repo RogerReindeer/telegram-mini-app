@@ -54,22 +54,8 @@ def _env_enabled(name: str, default: str = "false") -> bool:
 
 
 def _reader_coins_feature_enabled() -> bool:
-    """Keep the store visible whenever one of its operating modes is active.
-
-    Test top-ups or purchases without the parent switch used to create an
-    inconsistent deployment: admin pricing worked, but the wallet and buy
-    buttons were omitted from every reader page.
-    """
-    return any(
-        _env_enabled(name)
-        for name in (
-            "READER_COINS_ENABLED",
-            "READER_COIN_GRANTS_ENABLED",
-            "READER_STORE_PURCHASES_ENABLED",
-            "READER_TEST_FREE_COINS_ENABLED",
-            "READER_TEST_PURCHASES_ENABLED",
-        )
-    )
+    # Reader standalone: legacy environment flags cannot reactivate commerce.
+    return False
 
 
 def _app_version() -> str:
@@ -90,15 +76,15 @@ class Settings:
     admin_token: str = _env("ADMIN_TOKEN")
     reader_preview_token: str = _env("READER_PREVIEW_TOKEN")
     reader_coins_enabled: bool = _reader_coins_feature_enabled()
-    reader_coin_grants_enabled: bool = _env_enabled("READER_COIN_GRANTS_ENABLED")
-    reader_store_purchases_enabled: bool = _env_enabled("READER_STORE_PURCHASES_ENABLED")
-    reader_test_free_coins_enabled: bool = _env_enabled("READER_TEST_FREE_COINS_ENABLED")
-    reader_test_purchases_enabled: bool = _env_enabled("READER_TEST_PURCHASES_ENABLED")
+    reader_coin_grants_enabled: bool = False
+    reader_store_purchases_enabled: bool = False
+    reader_test_free_coins_enabled: bool = False
+    reader_test_purchases_enabled: bool = False
     reader_test_coin_min_amount: int = int(_env("READER_TEST_COIN_MIN_AMOUNT", "10") or "10")
     reader_test_coin_max_amount: int = int(_env("READER_TEST_COIN_MAX_AMOUNT", "100000") or "100000")
-    qinghe_commerce_shared_secret: str = _env("QINGHE_COMMERCE_SHARED_SECRET")
-    qinghe_commerce_service_id: str = _env("QINGHE_COMMERCE_SERVICE_ID", "qinghe-api")
-    qinghe_shop_url: str = _env("QINGHE_SHOP_URL")
+    qinghe_commerce_shared_secret: str = ""
+    qinghe_commerce_service_id: str = ""
+    qinghe_shop_url: str = ""
     reader_coin_max_single_grant: int = int(_env("READER_COIN_MAX_SINGLE_GRANT", "100000") or "100000")
     reader_commerce_clock_skew_seconds: int = int(_env("READER_COMMERCE_CLOCK_SKEW_SECONDS", "300") or "300")
     reader_commerce_nonce_ttl_seconds: int = int(_env("READER_COMMERCE_NONCE_TTL_SECONDS", "600") or "600")
@@ -179,8 +165,6 @@ class Settings:
         ):
             if not getattr(self, field_name):
                 missing.append(field_name.upper())
-        if self.reader_coin_grants_enabled and not self.qinghe_commerce_shared_secret:
-            missing.append("QINGHE_COMMERCE_SHARED_SECRET")
         return missing
 
 

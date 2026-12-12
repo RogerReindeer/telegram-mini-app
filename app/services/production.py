@@ -61,41 +61,6 @@ def _env_checks() -> list[Check]:
         ))
 
 
-    checks.append(_check(
-        "feature.READER_COINS_ENABLED",
-        "pass",
-        f"Reader Coins {'включены' if settings.reader_coins_enabled else 'выключены'}.",
-        severity="warning",
-    ))
-    checks.append(_check(
-        "feature.READER_STORE_PURCHASES_ENABLED",
-        "pass" if settings.reader_store_purchases_enabled else "warn",
-        (
-            "Боевые покупки глав, книг и подписок включены."
-            if settings.reader_store_purchases_enabled
-            else "Боевые покупки выключены. Включите после завершения теста."
-        ),
-        severity="warning",
-    ))
-    if settings.reader_test_free_coins_enabled or settings.reader_test_purchases_enabled:
-        checks.append(_check(
-            "feature.READER_TEST_MODE",
-            "warn",
-            "Тестовые бесплатные начисления или покупки включены. Отключите их после теста.",
-            severity="warning",
-        ))
-    checks.append(_check(
-        "feature.READER_COIN_GRANTS_ENABLED",
-        "pass",
-        f"Приём начислений Qinghe {'включён' if settings.reader_coin_grants_enabled else 'выключен'}.",
-        severity="warning",
-    ))
-    if settings.reader_coin_grants_enabled:
-        checks.append(_check(
-            "env.QINGHE_COMMERCE_SHARED_SECRET",
-            "pass" if bool(settings.qinghe_commerce_shared_secret) else "fail",
-            "QINGHE_COMMERCE_SHARED_SECRET настроен." if settings.qinghe_commerce_shared_secret else "QINGHE_COMMERCE_SHARED_SECRET не настроен.",
-        ))
 
     if settings.access_debug_enabled and settings.app_env == "production":
         checks.append(_check(

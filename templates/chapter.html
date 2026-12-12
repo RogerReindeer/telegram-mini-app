@@ -70,16 +70,7 @@
               {% endif %}
             </div>
             <div class="chapter-paywall-actions chapter-paywall-actions-v141">
-              {% if reader_coins_enabled %}
-                <section class="chapter-coin-offer" data-reader-store data-novel-id="{{ novel.id }}" data-chapter-id="{{ chapter.chapter_id }}" hidden aria-label="Покупка главы за Монетки">
-                  <button class="chapter-coin-offer-button" type="button" data-reader-transaction-open>
-                    <strong data-reader-offer-label>Купить главу</strong>
-                    <span class="chapter-coin-offer-price"><b data-reader-offer-price>—</b> <span aria-hidden="true">🪙</span></span>
-                  </button>
-                  <small class="chapter-coin-offer-note">Доступ без срока</small>
-                  <p class="chapter-coin-offer-message" data-reader-store-message hidden role="status"></p>
-                </section>
-              {% endif %}
+              
               {% if access_paywall.show_subscription_choices %}
                 <button class="chapter-unlock-button" type="button" data-paywall-unlock-open>{{ access_paywall.unlock_button_label or 'Получить доступ' }}</button>
                 <div class="chapter-unlock-panel" data-paywall-unlock-panel hidden>
@@ -107,7 +98,7 @@
               {% endif %}
               <a class="chapter-access-secondary-button" href="/novel/{{ novel.slug }}">К оглавлению</a>
             </div>
-            {% if reader_coins_enabled %}{% include "_reader_transaction_modal.html" %}{% endif %}
+            
           </section>
         </article>
       {% endif %}
@@ -119,7 +110,7 @@
           <div class="chapter-end-gate-kicker">Последняя доступная глава</div>
           {% if next_locked_chapter.is_subscription_chapter %}
             <h2>Упс… следующая глава по платной подписке</h2>
-            <p>Она входит в ранний доступ 📜. Для чтения оформите «Хранителя свитков» или купите главу за Монетки.</p>
+            <p>Она входит в ранний доступ 📜. Для чтения оформите «Хранителя свитков».</p>
           {% else %}
             <h2>Следующая глава пока закрыта</h2>
             <p>На странице главы можно увидеть дату открытия и при желании купить доступ без срока.</p>
@@ -140,6 +131,6 @@
   <script src="{{ static_url('settings.js') }}"></script>
   <script src="{{ static_url('settings-panel.js') }}"></script>
   <script src="{{ static_url('reader-experience.js') }}"></script>
-  {% if reader_coins_enabled %}<script src="{{ static_url('reader-store.js') }}"></script>{% endif %}
+  
 </body>
 </html>

@@ -1,6 +1,6 @@
 "use strict";
 
-const STARTUP_CACHE = "zefirki-startup-v249";
+const STARTUP_CACHE = "zefirki-startup-v260";
 const STARTUP_SHELL_URL = "/startup-shell";
 const NETWORK_GRACE_MS = 1200;
 

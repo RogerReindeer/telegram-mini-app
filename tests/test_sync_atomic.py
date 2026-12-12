@@ -33,3 +33,19 @@ def test_atomic_snapshot_uses_single_rpc_and_strips_private_keys(monkeypatch):
     assert calls[0][0] == "apply_catalog_snapshot"
     assert calls[0][1]["p_novels"] == [{"novel_id": 1}]
     assert result["stale_novels_deleted"] == 3
+
+
+def test_snapshot_cannot_replace_every_id_with_equal_count(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    monkeypatch.setattr(sync, "db_select", lambda table, **kw: (
+        [{"novel_id": i} for i in range(1, 6)] if table == "novels"
+        else [{"chapter_id": f"1-{i}"} for i in range(1, 21)]
+    ))
+    with pytest.raises(HTTPException) as exc:
+        sync._guard_full_snapshot_prune(
+            [{"novel_id": i} for i in range(11, 16)],
+            [{"chapter_id": f"11-{i}"} for i in range(1, 21)],
+            {"full_snapshot": True},
+        )
+    assert exc.value.status_code == 409

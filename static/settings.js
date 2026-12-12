@@ -16,6 +16,15 @@
     globalSettingsOpenTab: "zefirki_global_settings_tab",
   };
 
+  const userKeys = new Set([STORAGE_KEYS.readingHistory, STORAGE_KEYS.novelMeta, STORAGE_KEYS.readChapters,
+    STORAGE_KEYS.hiddenNovels, STORAGE_KEYS.favoriteNovels, STORAGE_KEYS.completedNovels,
+    STORAGE_KEYS.syncQueue, STORAGE_KEYS.syncStatus, STORAGE_KEYS.chapterCache]);
+  window.ZEFIRKI_USER_STORAGE_KEY = function (key) {
+    if (!userKeys.has(key)) return key;
+    const viewer = window.ZEFIRKI_VIEWER || {};
+    return key + ":" + (viewer.authenticated && viewer.user_id ? String(viewer.user_id) : "anonymous");
+  };
+
   const DEFAULT_SETTINGS = {
     siteTheme: "system",
     readerTheme: "cream",
@@ -54,16 +63,19 @@
     initTelegram();
     initStartupRecovery();
     initReliableWheelScrolling();
-    const reloading = await initTelegramAuth();
-    if (reloading) return;
-
-    if (document.querySelector("[data-app-access-gate]")) {
+    const gate = document.querySelector("[data-app-access-gate]");
+    if (gate) {
       try { applySettings(); } catch (error) { console.error("Не удалось применить тему", error); }
       try { initAccessActions(); } catch (error) { console.error("Не удалось включить проверку доступа", error); }
+      await initTelegramAuth(true);
       return;
     }
 
-    await loadServerUserState();
+    // Existing server-authorized page is interactive immediately.
+    startBackgroundAuth();
+    stateHydrating = true;
+    window.ZEFIRKI_STATE_HYDRATED = false;
+    const hydration = loadServerUserState();
 
     // Каждый модуль запускается независимо: ошибка в библиотеке не должна
     // скрывать оглавление, главы или настройки на других экранах.
@@ -73,7 +85,6 @@
       initLibrary,
       initNovelPageMeta,
       initChapterContentCache,
-      initChapterProgress,
       initChapterScrollProgress,
       initReaderFloatingControls,
       initReaderQuickSettings,
@@ -97,6 +108,18 @@
       } catch (error) {
         console.error(`Не удалось запустить ${initializer.name}`, error);
       }
+    });
+    hydration.finally(function () {
+      stateHydrating = false;
+      window.ZEFIRKI_STATE_HYDRATED = true;
+      flushSyncQueue();
+      // Only bind progress after the server/local merge; do not overwrite a saved position on page open.
+      try { initChapterProgress(); } catch (error) { console.error(error); }
+      renderLibraryCards();
+      initNovelReadButton();
+      initNovelReadingProgress();
+      initReadChapterMarks();
+      requestAnimationFrame(() => document.dispatchEvent(new CustomEvent("zefirki:state-hydrated")));
     });
   });
 
@@ -304,23 +327,24 @@
   }
 
   async function postTelegramAuth(initData) {
-    const response = await fetch("/api/auth/telegram", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ init_data: initData }),
+    return apiRequest("/api/auth/telegram", {
+      method: "POST", body: JSON.stringify({ init_data: initData }), timeoutMs: 18000
     });
-    const data = await response.json().catch(function () { return {}; });
-    if (!response.ok) {
-      throw new Error(data.detail || "Не удалось проверить доступ Telegram");
-    }
-    return data;
   }
 
-  async function initTelegramAuth() {
+  let authInFlight = false;
+  function startBackgroundAuth() {
+    const refresh = () => { if (!document.hidden) initTelegramAuth(false); };
+    window.setTimeout(refresh, 0);
+    window.setInterval(refresh, 60000);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+  }
+
+  async function initTelegramAuth(blocking = false) {
     const initData = getTelegramInitData();
     const viewer = window.ZEFIRKI_VIEWER || {};
-    if (!initData) return false;
+    if (!initData || authInFlight || viewer.admin_preview) return false;
 
     const currentRole = String(viewer.role || "guest").toLowerCase();
     const currentAppAccess = Boolean(viewer.app_access);
@@ -333,11 +357,12 @@
       console.debug("Telegram auth refresh cache unavailable", error);
     }
 
-    const refreshInterval = (!currentAppAccess || currentRole === "guest") ? 60 * 1000 : 5 * 60 * 1000;
-    const needsRefresh = !viewer.authenticated || currentAuthVersion < 2 || Date.now() - lastRefresh >= refreshInterval;
+    const refreshInterval = currentAppAccess ? 2 * 60 * 1000 : 60 * 1000;
+    const needsRefresh = !viewer.authenticated || currentAuthVersion < 4 || Date.now() - lastRefresh >= refreshInterval;
     if (!needsRefresh) return false;
 
-    showAuthOverlay();
+    authInFlight = true;
+    if (blocking) showAuthOverlay();
     try {
       const data = await postTelegramAuth(initData);
       try {
@@ -352,16 +377,18 @@
       const roleChanged = refreshedRole !== currentRole;
       const appAccessChanged = refreshedAppAccess !== currentAppAccess;
       const authVersionChanged = refreshedAuthVersion !== currentAuthVersion;
-      if (!viewer.authenticated || roleChanged || appAccessChanged || authVersionChanged) {
+      if (!viewer.authenticated || roleChanged || appAccessChanged || authVersionChanged || String(viewer.user_id) !== String((data.viewer || {}).user_id)) {
         window.location.reload();
         return true;
       }
-      hideAuthOverlay();
+      window.ZEFIRKI_VIEWER = { ...viewer, ...(data.viewer || {}) };
       return false;
     } catch (error) {
-      console.error(error);
-      hideAuthOverlay();
+      console.warn("Фоновая проверка доступа временно недоступна", error);
       return false;
+    } finally {
+      authInFlight = false;
+      if (blocking) hideAuthOverlay();
     }
   }
 
@@ -456,7 +483,7 @@
 
   function readJson(key, fallback) {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(window.ZEFIRKI_USER_STORAGE_KEY(key));
       return raw ? JSON.parse(raw) : fallback;
     } catch (error) {
       return fallback;
@@ -464,7 +491,7 @@
   }
 
   function writeJson(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
+    try { localStorage.setItem(window.ZEFIRKI_USER_STORAGE_KEY(key), JSON.stringify(value)); } catch (_) {}
   }
 
   function normalizeServerHistoryRow(row) {
@@ -485,7 +512,7 @@
       scrollPosition: Math.max(0, Math.min(1, scrollPosition)),
       scrollPositionPx: Math.max(0, Math.round(Number(row.scroll_position_px || row.scrollPositionPx || 0))),
       chapterProgressPercent: Number(row.chapter_progress_percent || row.chapterProgressPercent || Math.round(Math.max(0, Math.min(1, scrollPosition)) * 100)),
-      bookProgressPercent: Number(row.book_progress_percent || row.bookProgressPercent || (availableChapters > 0 ? Math.round(((chapterIndex + 1) / availableChapters) * 100) : 0)),
+      bookProgressPercent: Number(row.book_progress_percent ?? row.bookProgressPercent ?? 0),
       progressLabel: row.progress_label || row.progressLabel || (availableChapters > 0 ? `Глава ${chapterIndex + 1} из ${availableChapters}` : `Глава ${chapterIndex + 1}`),
       isCompleted: Boolean(row.is_completed || row.isCompleted),
       updatedAt: Date.parse(row.updated_at || row.updatedAt || "") || Date.now(),
@@ -592,6 +619,7 @@
       attempts: Number(task.attempts || 0),
       createdAt: Number(task.createdAt || now),
       updatedAt: now,
+      revision: Math.random().toString(36).slice(2),
     };
     const queue = compactSyncQueue(readSyncQueue().filter(function (item) { return item.key !== prepared.key; }).concat(prepared));
     writeSyncQueue(queue);
@@ -636,6 +664,7 @@
   }
 
   let syncQueueRunning = false;
+  let stateHydrating = false;
 
   async function runSyncTask(task) {
     if (task.type === "progress") {
@@ -651,7 +680,7 @@
   }
 
   async function flushSyncQueue() {
-    if (syncQueueRunning || !isAuthenticatedViewer() || !navigator.onLine) {
+    if (stateHydrating || syncQueueRunning || !isAuthenticatedViewer() || !navigator.onLine) {
       updateSyncStatusIndicator();
       return;
     }
@@ -665,17 +694,18 @@
         const task = queue[0];
         try {
           await runSyncTask(task);
-          queue = compactSyncQueue(readSyncQueue()).filter(function (item) { return item.key !== task.key; });
+          queue = compactSyncQueue(readSyncQueue()).filter(function (item) { return item.key !== task.key || item.revision !== task.revision; });
           writeSyncQueue(queue);
         } catch (error) {
-          if (error && error.retryable === false) {
-            queue = compactSyncQueue(readSyncQueue()).filter(function (item) { return item.key !== task.key; });
+          if (error && error.retryable === false && error.status !== 401 && error.status !== 403) {
+            queue = compactSyncQueue(readSyncQueue()).filter(function (item) { return item.key !== task.key || item.revision !== task.revision; });
             writeSyncQueue(queue);
             continue;
           }
           task.attempts = Number(task.attempts || 0) + 1;
           task.updatedAt = Date.now();
-          writeSyncQueue(compactSyncQueue([task].concat(queue.slice(1))));
+          const current = readSyncQueue();
+          writeSyncQueue(compactSyncQueue(current.map(item => item.key === task.key && item.revision === task.revision ? task : item)));
           throw error;
         }
       }
@@ -698,6 +728,7 @@
       if (!document.hidden) flushSyncQueue();
     });
     window.setTimeout(flushSyncQueue, 800);
+    window.setInterval(flushSyncQueue, 15000);
   }
 
   async function loadServerUserState() {
@@ -708,27 +739,27 @@
       const library = Array.isArray(data.library) ? data.library : [];
 
       const serverHistoryRows = Array.isArray(data.history) && data.history.length ? data.history : progress;
-      if (serverHistoryRows.length === 0) {
-        await migrateLocalProgressToServer();
-      } else {
-        const history = serverHistoryRows
-          .map(normalizeServerHistoryRow)
-          .filter(function (item) { return item.novelId && item.chapterId; })
-          .sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0); });
-        writeJson(STORAGE_KEYS.readingHistory, history.slice(0, 50));
-        const readIds = serverHistoryRows.flatMap(function (row) {
-          return Array.isArray(row.read_chapter_ids) ? row.read_chapter_ids.map(String) : [];
-        });
-        writeJson(STORAGE_KEYS.readChapters, Array.from(new Set(readIds)).slice(-3000));
-      }
-
-      if (library.length === 0) {
-        await migrateLocalLibraryToServer();
-      } else {
-        writeJson(STORAGE_KEYS.favoriteNovels, library.filter((row) => row.is_favorite).map((row) => String(row.novel_id)));
-        writeJson(STORAGE_KEYS.completedNovels, library.filter((row) => row.is_completed).map((row) => String(row.novel_id)));
-        writeJson(STORAGE_KEYS.hiddenNovels, library.filter((row) => row.is_hidden).map((row) => String(row.novel_id)));
-      }
+      const pending = readSyncQueue();
+      const pendingProgress = new Set(pending.filter(t => t.type === "progress").map(t => String(t.novel_id)));
+      const pendingReset = new Set(pending.filter(t => t.type === "reset-progress").map(t => String(t.novel_id)));
+      const history = serverHistoryRows.map(normalizeServerHistoryRow)
+        .filter(item => item.novelId && item.chapterId && !pendingProgress.has(String(item.novelId)) && !pendingReset.has(String(item.novelId)));
+      history.push(...readJson(STORAGE_KEYS.readingHistory, []).filter(item =>
+        pendingProgress.has(String(item.novelId)) && !pendingReset.has(String(item.novelId))));
+      history.sort((a,b) => Number(a.updatedAt || 0) - Number(b.updatedAt || 0));
+      writeJson(STORAGE_KEYS.readingHistory, history.slice(-50));
+      const readIds = serverHistoryRows.filter(row => !pendingReset.has(String(row.novel_id))).flatMap(row =>
+        Array.isArray(row.read_chapter_ids) ? row.read_chapter_ids.map(String) : []);
+      pending.filter(t => t.type === "progress" && t.payload && t.payload.completed && !pendingReset.has(String(t.novel_id)))
+        .forEach(t => readIds.push(String(t.chapter_id)));
+      writeJson(STORAGE_KEYS.readChapters, Array.from(new Set(readIds)).slice(-3000));
+      const changes = new Map(pending.filter(t => t.type === "library").map(t => [String(t.novel_id), t.payload]));
+      const merged = new Map(library.map(row => [String(row.novel_id), row]));
+      changes.forEach((value,key) => merged.set(key, value));
+      const rows = [...merged.values()];
+      writeJson(STORAGE_KEYS.favoriteNovels, rows.filter(row => row.is_favorite).map(row => String(row.novel_id)));
+      writeJson(STORAGE_KEYS.completedNovels, rows.filter(row => row.is_completed).map(row => String(row.novel_id)));
+      writeJson(STORAGE_KEYS.hiddenNovels, rows.filter(row => row.is_hidden).map(row => String(row.novel_id)));
       flushSyncQueue();
     } catch (error) {
       console.warn("Серверный прогресс временно недоступен; используется локальный кеш", error);
@@ -768,6 +799,7 @@
       scroll_position: Number(item.scrollPosition || 0),
       scroll_position_px: Math.max(0, Math.round(Number(item.scrollPositionPx || 0))),
       completed: Number(item.scrollPosition || 0) >= 0.9,
+      observed_at: new Date(Number(item.updatedAt) || Date.now()).toISOString(),
       read_chapter_ids: Array.isArray(readIds) ? readIds.slice(-3000) : [],
     };
   }
@@ -775,19 +807,12 @@
   function saveProgressToServer(item, readIds) {
     if (!isAuthenticatedViewer() || !item || !item.novelId || !item.chapterId) return Promise.resolve();
     const payload = buildProgressPayload(item, readIds);
-    return apiRequest("/api/user/progress", { method: "PUT", body: JSON.stringify(payload) }).catch(function (error) {
-      if (!error || error.retryable !== false) {
-        enqueueSyncTask({
-          type: "progress",
-          key: `progress:${payload.novel_id}`,
-          novel_id: payload.novel_id,
-          chapter_id: payload.chapter_id,
-          payload,
-        });
-      }
-      throw error;
-    });
+    enqueueSyncTask({ type: "progress", key: `progress:${payload.novel_id}:${payload.chapter_id}`,
+      novel_id: payload.novel_id, chapter_id: payload.chapter_id, payload });
+    return flushSyncQueue();
   }
+
+  window.ZEFIRKI_SAVE_PROGRESS = saveProgressToServer;
 
   function buildLibraryPayload(novelId) {
     return {
@@ -801,17 +826,8 @@
   function syncLibraryState(novelId) {
     if (!isAuthenticatedViewer() || !novelId) return Promise.resolve();
     const payload = buildLibraryPayload(novelId);
-    return apiRequest("/api/user/library", { method: "PUT", body: JSON.stringify(payload) }).catch(function (error) {
-      if (!error || error.retryable !== false) {
-        enqueueSyncTask({
-          type: "library",
-          key: `library:${payload.novel_id}`,
-          novel_id: payload.novel_id,
-          payload,
-        });
-      }
-      throw error;
-    });
+    enqueueSyncTask({ type: "library", key: `library:${payload.novel_id}`, novel_id: payload.novel_id, payload });
+    return flushSyncQueue();
   }
 
   function resetProgressOnServer(novelId) {
@@ -1883,9 +1899,7 @@
       card.classList.add("is-favorite");
     }
 
-    const safeHistoryIndex = historyItem && historyItem.chapterIndex
-      ? Math.min(Number(historyItem.chapterIndex || 0), available || Number(historyItem.chapterIndex || 0))
-      : 0;
+    const safeHistoryIndex = Math.min(available, countReadForNovel(novelId, readIds));
 
     const newCount = historyItem ? getNewChapterCount(novelId, historyItem.availableChapters) : 0;
     card.dataset.newChaptersCount = String(newCount);
@@ -1962,8 +1976,8 @@
       progressText.textContent = progressLabel;
     }
 
-    const currentChapterLabel = safeHistoryIndex > 0
-      ? `На главе ${safeHistoryIndex}`
+    const currentChapterLabel = historyItem
+      ? `На главе ${Number(historyItem.chapterIndex || 0) + 1}`
       : "";
 
     const configs = {
@@ -2235,7 +2249,7 @@
       const chapterTitle = item.chapterTitle || "Последняя открытая глава";
       const available = Number(item.availableChapters || card.dataset.availableChapters || 0);
       const chapterNumber = Number(item.chapterNumber || Number(item.chapterIndex || 0) + 1);
-      const bookPercent = Math.max(0, Math.min(100, Number(item.bookProgressPercent || (available > 0 ? Math.round((chapterNumber / available) * 100) : 0))));
+      const bookPercent = Math.max(0, Math.min(100, Number(item.bookProgressPercent ?? (available > 0 ? Math.round((countReadForNovel(item.novelId, readJson(STORAGE_KEYS.readChapters, [])) / available) * 100) : 0))));
       const chapterPercent = Math.max(0, Math.min(100, Number(item.chapterProgressPercent || Math.round(Number(item.scrollPosition || 0) * 100))));
       const progressText = item.progressLabel || (available > 0 ? `Глава ${Math.min(chapterNumber, available)} из ${available}` : `Глава ${chapterNumber}`);
       const lastRead = formatRelativeTime(item.updatedAt);
@@ -2405,6 +2419,8 @@
   function initChapterProgress() {
     const page = document.querySelector("[data-chapter-page]");
     if (!page || page.dataset.isLocked === "true") return;
+    const loadError = document.querySelector("[data-chapter-load-error]");
+    if (loadError && document.querySelector("[data-chapter-cached-note]")?.hidden !== false) return;
     const novelId = page.dataset.novelId;
     const chapterId = page.dataset.chapterId;
     if (!novelId || !chapterId) return;
@@ -2441,23 +2457,26 @@
         chapterNumber: sourceChapterIndex + 1,
         availableChapters: sourceAvailable,
         progressLabel: sourceAvailable > 0 ? `Глава ${Math.min(sourceChapterIndex + 1, sourceAvailable)} из ${sourceAvailable}` : `Глава ${sourceChapterIndex + 1}`,
-        scrollPosition: Math.max(0, Math.min(1, window.scrollY / maxScroll)),
-        scrollPositionPx: Math.max(0, Math.round(window.scrollY)),
+        scrollPosition: source === page
+          ? Math.max(0, Math.min(1, window.scrollY / maxScroll))
+          : Math.max(0, Math.min(1, (window.innerHeight - source.getBoundingClientRect().top) / Math.max(1, source.getBoundingClientRect().height))),
+        scrollPositionPx: Math.max(0, Math.round(source === page ? window.scrollY : -source.getBoundingClientRect().top)),
         updatedAt: Date.now(),
         continueUrl: `/chapter/${encodeURIComponent(String(sourceChapterId))}`,
       };
     };
 
-    saveReadChapter(chapterId);
-    saveReadingHistoryItem(makeItem(), { sync: true });
-
     if (existing && Number(existing.scrollPosition) > 0) {
       requestAnimationFrame(function () {
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        window.scrollTo({ top: maxScroll * Number(existing.scrollPosition), behavior: "auto" });
+        const root = document.querySelector("[data-current-chapter-progress-root]");
+        const top = root ? window.scrollY + root.getBoundingClientRect().top + Math.max(0, root.offsetHeight - window.innerHeight) * Number(existing.scrollPosition) : maxScroll * Number(existing.scrollPosition);
+        window.scrollTo({ top, behavior: "auto" });
       });
     }
 
+    // The continuous reader owns progress when its chapter root is present.
+    if (document.querySelector("[data-current-chapter-progress-root]")) return;
     let localScrollTimer = null;
     let serverScrollTimer = null;
     const persist = function () {
@@ -2919,6 +2938,7 @@
   }
 
   function saveReadingHistoryItem(item, options = {}) {
+    if (Number(item.scrollPosition || 0) >= 0.9) saveReadChapter(item.chapterId);
     const history = readJson(STORAGE_KEYS.readingHistory, []);
     const nextHistory = history.filter((entry) => String(entry.novelId) !== String(item.novelId)).concat(item).slice(-50);
     writeJson(STORAGE_KEYS.readingHistory, nextHistory);
@@ -2953,7 +2973,7 @@
       String(entry.novelId) === String(page.dataset.novelId)
     );
 
-    if (item && item.chapterId) {
+    if (item && item.chapterId && Array.from(page.querySelectorAll(".chapter-row-available[data-chapter-row]")).some(row => String(row.dataset.chapterId) === String(item.chapterId))) {
       button.href = `/chapter/${item.chapterId}`;
       button.textContent = "Продолжить чтение";
 
@@ -2978,6 +2998,11 @@
     }
   }
 
+  function countReadForNovel(novelId, readIds) {
+    return new Set((Array.isArray(readIds) ? readIds : []).map(String)
+      .filter(id => id.startsWith(String(novelId) + "-"))).size;
+  }
+
   function initNovelReadingProgress() {
     const page = document.querySelector("[data-novel-page]");
     const block = document.querySelector("[data-novel-reading-progress]");
@@ -2993,7 +3018,8 @@
     }
 
     const available = Math.max(0, Number(page.dataset.availableChapters || item.availableChapters || 0));
-    const current = Math.max(0, Math.min(available || Number.MAX_SAFE_INTEGER, Number(item.chapterIndex || 0) + 1));
+    const readIds = new Set(readJson(STORAGE_KEYS.readChapters, []).map(String));
+    const current = Math.min(available, Array.from(document.querySelectorAll(".chapter-row-available[data-chapter-row]")).filter(row => readIds.has(String(row.dataset.chapterId))).length);
     const percent = available > 0 ? Math.min(100, Math.round((current / available) * 100)) : 0;
     const bar = block.querySelector("[data-novel-reading-progress-bar]");
     const text = block.querySelector("[data-novel-reading-progress-text]");
@@ -3004,27 +3030,16 @@
   }
 
   function initReadChapterMarks() {
-    const readIds = readJson(STORAGE_KEYS.readChapters, []).map(String);
+    const readIds = new Set(readJson(STORAGE_KEYS.readChapters, []).map(String));
     const page = document.querySelector("[data-novel-page]");
-    const historyItem = page ? readJson(STORAGE_KEYS.readingHistory, []).find((entry) => String(entry.novelId) === String(page.dataset.novelId)) : null;
-    const historyIndex = historyItem && Number.isFinite(Number(historyItem.chapterIndex))
-      ? Number(historyItem.chapterIndex)
-      : null;
-
+    const historyItem = page ? readJson(STORAGE_KEYS.readingHistory, []).find(entry => String(entry.novelId) === String(page.dataset.novelId)) : null;
     document.querySelectorAll("[data-chapter-row]").forEach(function (row) {
       const chapterId = String(row.dataset.chapterId || "");
-      const sortValue = Number(row.dataset.sortValue || 0);
-      const isKnownRead = readIds.includes(chapterId);
-      const isBeforeOrAtProgress = historyIndex !== null && sortValue > 0 && sortValue <= historyIndex + 1;
-
-      if (isKnownRead || isBeforeOrAtProgress) {
-        row.classList.add("chapter-row-read");
-      }
-
-      if (historyItem && String(historyItem.chapterId) === chapterId) {
-        row.classList.add("chapter-row-current");
-        row.setAttribute("aria-current", "page");
-      }
+      row.classList.toggle("chapter-row-read", readIds.has(chapterId));
+      const current = Boolean(historyItem && String(historyItem.chapterId) === chapterId);
+      row.classList.toggle("chapter-row-current", current);
+      if (current) row.setAttribute("aria-current", "page");
+      else row.removeAttribute("aria-current");
     });
   }
 

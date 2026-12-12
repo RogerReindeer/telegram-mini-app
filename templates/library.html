@@ -250,6 +250,7 @@
                     {% if novel.cover_url %}
                       <img
                         class="library-book-cover"
+                        loading="lazy" decoding="async"
                         src="{{ novel.cover_url }}"
                         referrerpolicy="no-referrer"
                         alt="{{ novel.library_short_title }}"

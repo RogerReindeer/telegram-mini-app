@@ -19,7 +19,6 @@ from ..services.access import (
 )
 from ..services.auth import public_viewer, viewer_access_profile, viewer_fast_access_profile, viewer_from_request, viewer_has_app_identity
 from ..services.catalog import get_all_novels, get_chapter_by_id, get_chapters_for_novel_ids, get_fox, get_novel_by_id, get_novel_by_slug, get_novel_chapters
-from ..services.coins import StoreTemporaryError, get_novel_chapter_price_map
 from ..services.reader import (
     build_chapter_display_list_for_access,
     get_chapter_index_info_for_access,
@@ -179,22 +178,6 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             for chapter_item in chapters:
                 chapter_item["is_paid_extra"] = False
                 chapter_item["hidden"] = False
-        chapter_coin_prices: dict[str, int] = {}
-        if settings.reader_coins_enabled and novel_id:
-            try:
-                chapter_coin_prices = get_novel_chapter_price_map(novel_id)
-            except StoreTemporaryError:
-                logger.exception(
-                    "Failed to load chapter prices for novel table of contents",
-                    extra={
-                        "request_id": getattr(request.state, "request_id", "unknown"),
-                        "novel_id": novel_id,
-                    },
-                )
-        for chapter_item in chapters:
-            chapter_item["coin_price"] = chapter_coin_prices.get(
-                str(chapter_item.get("chapter_id") or chapter_item.get("id") or "")
-            )
         return templates.TemplateResponse(request, "novel.html", {
             "app_title": app_title,
             "fox": get_fox(),
@@ -202,8 +185,8 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             "novel": novel_prepared,
             "chapters": chapters,
             "hidden_subscriber_count": hidden_subscriber_count,
-            "reader_coins_enabled": settings.reader_coins_enabled,
             "subscription_gate": subscription_gate,
+            "boosty_traveler_url": settings.boosty_traveler_url,
         })
 
     @router.get("/chapter/{chapter_id}")
@@ -258,7 +241,6 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             "telegraph_error": telegraph_error,
             "access_copy": access_copy(decision.required_role),
             "access_paywall": access_paywall_copy(decision, raw_novel, profile, raw_chapter),
-            "reader_coins_enabled": settings.reader_coins_enabled,
             "boosty_traveler_url": settings.boosty_traveler_url,
             "boosty_keeper_url": settings.boosty_keeper_url,
             "traveler_chat_id": settings.normalized_traveler_chat_id,

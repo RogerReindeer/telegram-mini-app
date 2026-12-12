@@ -25,7 +25,7 @@ from ..services.coins import (
 )
 
 router = APIRouter(prefix="/api/store", tags=["reader-coins"])
-TRIBUTE_BOT_URL = "https://t.me/qinghe_rpg_bot"
+TRIBUTE_BOT_URL = ""
 
 
 def _require_store_user(request: Request) -> tuple[dict, int]:

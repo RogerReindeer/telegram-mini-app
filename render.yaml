@@ -5,13 +5,10 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /ready
-    envVars:
-      - key: QINGHE_SHOP_URL
-        sync: false
 
   # Always-on CDN shell. Telegram should open this service URL, not the
   # sleeping Python service URL. It wakes the backend and redirects only after
-  # /health answers successfully.
+  # /ready answers successfully.
   - type: web
     name: telegram-mini-app-launcher
     runtime: static

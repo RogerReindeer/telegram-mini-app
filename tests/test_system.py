@@ -54,7 +54,7 @@ def test_startup_shell_is_minimal_and_wakes_backend():
     assert "Открываем библиотеку" not in shell
     assert "Зефиркины баоцзы" not in shell
     assert "telegram-mini-app-fwq0.onrender.com" in shell
-    assert "/health" in shell
+    assert "/ready" in shell
     assert "Render" not in shell
     assert '<meta name="robots" content="noindex, nofollow, noarchive">' in shell
     assert response.headers["x-robots-tag"] == "noindex, nofollow, noarchive"

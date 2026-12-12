@@ -85,6 +85,8 @@ def make_admin_session_token() -> str:
 
 
 def valid_admin_session_token(token: str | None) -> bool:
+    if settings.app_env == "production" and not settings.session_secret:
+        return False
     text = (token or "").strip()
     if not text or "." not in text:
         return False
@@ -113,6 +115,8 @@ def make_reader_preview_session_token() -> str:
 
 
 def valid_reader_preview_session_token(token: str | None) -> bool:
+    if settings.app_env == "production" and not settings.session_secret:
+        return False
     text = (token or "").strip()
     if not text or "." not in text:
         return False

@@ -38,56 +38,29 @@ function harness(file, exports) {
   return { api: context.api, context, node, listeners };
 }
 
-for (const [file, methods] of [
-  ['reader-store.js', 'actionId, clearAction'],
-  ['settings-panel.js', 'walletActionId, clearWalletAction'],
-]) {
-  test(`${file}: blocked storage still produces stable UUIDs for retry`, () => {
-    const { api } = harness(file, methods);
-    const create = api.actionId || api.walletActionId;
-    const clear = api.clearAction || api.clearWalletAction;
-    const first = create('operation');
-    assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    assert.equal(create('operation'), first);
-    clear('operation');
-    assert.notEqual(create('operation'), first);
-  });
-}
-
-test('reader topup ignores double submission while the first request is pending', async () => {
-  const { api, context } = harness('reader-store.js', 'state, grantTestCoins');
-  api.state.testTopupEnabled = true;
-  let resolve;
-  let requests = 0;
-  context.window.fetch = () => {
-    requests += 1;
-    return new Promise((done) => { resolve = done; });
-  };
-  const first = api.grantTestCoins(10);
-  await api.grantTestCoins(10);
-  assert.equal(requests, 1);
-  resolve({ ok: true, json: async () => ({ credited: 10, balance: 10 }) });
-  await first;
-  assert.equal(api.state.balance, 10);
-  assert.equal(api.state.busy, false);
+test('reader preferences are shared but progress is isolated per account', () => {
+  const { api, context } = harness('settings.js', 'countReadForNovel');
+  context.window.ZEFIRKI_VIEWER = { authenticated: true, user_id: 10 };
+  const key = context.window.ZEFIRKI_USER_STORAGE_KEY;
+  assert.equal(key('zefirki_reading_history'), 'zefirki_reading_history:10');
+  context.window.ZEFIRKI_VIEWER.user_id = 20;
+  assert.equal(key('zefirki_reading_history'), 'zefirki_reading_history:20');
+  assert.equal(key('zefirki_reader_settings'), 'zefirki_reader_settings');
+  assert.equal(api.countReadForNovel(1, ['1-2','1-2','11-2','1-3-1']), 2);
 });
 
-test('settings preserve wallet balance when only the product catalog fails', async () => {
-  const { api, context, node } = harness('settings-panel.js', 'loadWalletBalance');
-  context.fetch = async (url) => {
-    if (url.includes('/wallet')) return { ok: true, json: async () => ({ balance: 137 }) };
-    throw Error('catalog offline');
-  };
-  await api.loadWalletBalance(true);
-  assert.equal(node('[data-zb-wallet-balance]').textContent, '137');
-  assert.match(node('[data-zb-wallet-status]').textContent, /Баланс загружен/);
+test('server history preserves a real zero book progress', () => {
+  const { api } = harness('settings.js', 'normalizeServerHistoryRow');
+  assert.equal(api.normalizeServerHistoryRow({ novel_id: 1, chapter_id:'1-5', chapter_index: 4, available_chapters: 10, book_progress_percent: 0 }).bookProgressPercent, 0);
 });
 
-test('read-only settings cannot grant test coins even if catalog enables the test', async () => {
-  const { api, context } = harness('settings-panel.js', 'renderWalletTopup, grantWalletTestCoins');
-  let requests = 0;
-  context.fetch = () => { requests += 1; throw Error('unexpected request'); };
-  api.renderWalletTopup({ test_topup_enabled: true }, true);
-  await api.grantWalletTestCoins(10);
-  assert.equal(requests, 0);
+test('settings no longer calls any wallet endpoints', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../static/settings-panel.js'), 'utf8');
+  assert.doesNotMatch(source, /\/api\/store\//);
+});
+
+test('retired public store assets are absent', () => {
+  for (const file of ['reader-store.js','admin-store.js']) {
+    assert.equal(fs.existsSync(path.join(__dirname, '../static', file)), false);
+  }
 });

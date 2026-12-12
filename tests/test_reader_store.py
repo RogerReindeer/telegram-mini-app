@@ -364,78 +364,26 @@ def test_all_templates_compile_after_store_ui_changes():
         environment.get_template(path.name)
 
 
-def test_reader_store_ui_uses_chapter_and_subscription_transaction_modals():
-    library = (ROOT / "templates" / "library.html").read_text(encoding="utf-8")
-    chapter = (ROOT / "templates" / "chapter.html").read_text(encoding="utf-8")
-    novel = (ROOT / "templates" / "novel.html").read_text(encoding="utf-8")
-    script = (ROOT / "static" / "reader-store.js").read_text(encoding="utf-8")
-    store_router = (ROOT / "app" / "routers" / "store.py").read_text(encoding="utf-8")
-    settings_script = (ROOT / "static" / "settings-panel.js").read_text(encoding="utf-8")
-    transaction = (ROOT / "templates" / "_reader_transaction_modal.html").read_text(encoding="utf-8")
-    assert "data-reader-store" not in library
-    assert "reader-store.js" not in library
-    assert 'data-store-mode="subscription"' in novel
-    assert "novel-subscription-toc-blur" in novel
-    assert "reader-store.js" in novel
-    assert "chapter-coin-price" in novel
-    assert 'data-chapter-id="{{ chapter.chapter_id }}"' in chapter
-    assert "Проверить доступ" not in chapter
-    assert "chapter-coin-offer-price" in chapter
-    assert "купите главу за Монетки" in chapter
-    assert '_reader_transaction_modal.html' in chapter
-    assert "data-reader-transaction" in transaction
-    assert "data-reader-coins-balance" in transaction
-    assert "[10, 50, 100, 250, 500, 1000]" in transaction
-    assert 'data-reader-stars-topup-amount="{{ amount }}"' in transaction
-    assert "data-reader-stars-custom" in transaction
-    assert "Купить через Tribute в @qinghe_rpg_bot" in transaction
-    assert "1 ⭐ = 1 Монетка" in transaction
-    assert 'url.searchParams.set("provider", "telegram_stars")' not in script
-    assert "Переход в Qinghe доступен только для Tribute" in script
-    assert "!state.starsTopupEnabled" in script
-    assert 'TRIBUTE_BOT_URL = "https://t.me/qinghe_rpg_bot"' in store_router
-    assert '"stars_topup_enabled": False' in store_router
-    assert "Подтверждение покупки" in script
-    assert "Купить всю новеллу" in script
-    assert "Все текущие и будущие главы без срока" in script
-    assert 'state.mode === "subscription"' in script
-    assert "state.suggestedTopup" in script
-    assert "data-zb-purchase-history" in settings_script
-    assert "История покупок" in settings_script
-    assert "data-zb-wallet-balance" in settings_script
-    assert 'fetch("/api/store/wallet"' in settings_script
-    assert 'fetch("/api/store/products"' in settings_script
-    assert 'fetch("/api/store/test-coins"' in settings_script
-    assert "Купить через Tribute в @qinghe_rpg_bot" in settings_script
-    assert "window.confirm" not in script
+def test_reader_commerce_is_not_mounted_or_rendered():
+    from app.application import app
+    routes = set(app.openapi()["paths"])
+    assert not any(path.startswith(("/api/store", "/api/internal/commerce", "/api/admin/store")) for path in routes)
+    for name in ("library.html", "novel.html", "chapter.html", "admin.html"):
+        source = (ROOT / "templates" / name).read_text(encoding="utf-8")
+        assert "reader-store.js" not in source
+        assert "admin-store.js" not in source
+        assert "data-reader-store" not in source
+        assert "data-admin-store" not in source
+        assert "Монеток" not in source
+    panel = (ROOT / "static" / "settings-panel.js").read_text(encoding="utf-8")
+    assert "/api/store/" not in panel
+    assert "data-zb-wallet" not in panel
 
 
-def test_admin_has_guarded_finish_test_action():
-    template = (ROOT / "templates" / "admin.html").read_text(encoding="utf-8")
-    script = (ROOT / "static" / "admin-store.js").read_text(encoding="utf-8")
-    assert "data-admin-store-finish-test" in template
-    assert "История операций сохраняется" in template
-    assert "ЗАВЕРШИТЬ ТЕСТ" in script
-    assert "FINISH_READER_COMMERCE_TEST" in script
-
-
-def test_tribute_copy_is_limited_to_the_qinghe_topup_redirect():
-    searchable = [ROOT / "app", ROOT / "templates", ROOT / "static", ROOT / ".env.example"]
-    matches = []
-    for base in searchable:
-        paths = [base] if base.is_file() else list(base.rglob("*"))
-        for path in paths:
-            if path.is_file() and path.suffix.lower() in {".py", ".html", ".js", ".css", ".example"}:
-                text = path.read_text(encoding="utf-8", errors="ignore").lower()
-                if re.search(r"\btribute\b", text):
-                    matches.append(str(path.relative_to(ROOT)))
-    assert set(matches) == {
-        "app\\routers\\store.py",
-        "static\\enhancements.css",
-        "static\\reader-store.js",
-        "static\\settings-panel.js",
-        "templates\\_reader_transaction_modal.html",
-    }
+def test_qinghe_no_longer_has_an_active_redirect_or_env():
+    for path in (ROOT / ".env.example", ROOT / "render.yaml", ROOT / "app" / "application.py"):
+        assert "qinghe" not in path.read_text(encoding="utf-8").lower()
+    assert "https://t.me/qinghe" not in (ROOT / "app" / "routers" / "store.py").read_text(encoding="utf-8")
 
 
 def test_global_mouse_wheel_scroll_has_root_contract_and_runtime_fallback():

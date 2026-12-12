@@ -28,6 +28,7 @@ class SaveProgressPayload(StrictInputModel):
     scroll_position: float = Field(0.0, ge=0.0, le=1.0)
     scroll_position_px: int = Field(0, ge=0, le=10_000_000)
     completed: bool = False
+    observed_at: str | None = Field(None, max_length=40)
 
     @field_validator("chapter_id")
     @classmethod

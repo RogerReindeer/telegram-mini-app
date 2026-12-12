@@ -9,6 +9,7 @@ while the database layer stores data in:
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 from ..database import SupabaseError, db_select, db_upsert, supabase_request
@@ -72,7 +73,7 @@ def normalize_history_payload(progress_payload: list[dict[str, Any]], library_pa
         chapter_progress_percent = int(round(position * 100))
         book_progress_percent = 0
         if available > 0:
-            book_progress_percent = int(round(min(chapter_number, available) / available * 100))
+            book_progress_percent = int(round(min(len(set(row.get("read_chapter_ids") or [])), available) / available * 100))
 
         history.append({
             "novel_id": novel_id,
@@ -194,11 +195,14 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
         novel = novel_by_id.get(novel_id, {})
         novel_progress = progress_by_novel.get(novel_id, [])
         latest_progress = novel_progress[0] if novel_progress else {}
-        last_chapter_id = (
-            clean_value(state.get("last_chapter_id"))
-            or clean_value(latest_progress.get("chapter_id"))
-        )
+        valid_progress = [row for row in novel_progress
+                          if to_int(chapter_by_id.get(clean_value(row.get("chapter_id")), {}).get("novel_id"), 0) == novel_id]
+        latest_progress = valid_progress[0] if valid_progress else {}
+        last_chapter_id = clean_value(state.get("last_chapter_id"))
+        if to_int(chapter_by_id.get(last_chapter_id, {}).get("novel_id"), 0) != novel_id:
+            last_chapter_id = clean_value(latest_progress.get("chapter_id"))
         chapter = chapter_by_id.get(last_chapter_id, {})
+        selected_progress = next((row for row in valid_progress if clean_value(row.get("chapter_id")) == last_chapter_id), {})
         ordered_chapters = chapters_by_novel.get(novel_id, [])
         chapter_index = 0
         for index, item in enumerate(ordered_chapters):
@@ -208,8 +212,8 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
 
         read_ids = [
             clean_value(row.get("chapter_id"))
-            for row in novel_progress
-            if clean_value(row.get("chapter_id"))
+            for row in valid_progress
+            if clean_value(row.get("chapter_id")) and (bool(row.get("completed")) or to_float(row.get("progress_percent"), 0.0) >= 0.9)
         ]
         if last_chapter_id:
             progress_payload.append({
@@ -222,8 +226,8 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
                 "chapter_title": clean_value(chapter.get("chapter_title")),
                 "chapter_index": chapter_index,
                 "available_chapters": max(0, to_int(novel.get("translated_chapters"), 0)),
-                "scroll_position": to_float(latest_progress.get("progress_percent"), 0.0),
-                "scroll_position_px": max(0, to_int(latest_progress.get("scroll_position"), 0)),
+                "scroll_position": to_float(selected_progress.get("progress_percent"), 0.0),
+                "scroll_position_px": max(0, to_int(selected_progress.get("scroll_position"), 0)),
                 "read_chapter_ids": read_ids,
                 "updated_at": clean_value(state.get("last_read_at"))
                     or clean_value(latest_progress.get("last_read_at"))
@@ -339,14 +343,23 @@ def save_user_progress(telegram_user_id: int, payload: dict[str, Any]) -> dict[s
 
     progress_percent = max(0.0, min(1.0, to_float(payload.get("scroll_position"), 0.0)))
     scroll_position_px = max(0, to_int(payload.get("scroll_position_px"), 0))
-    now_iso = utc_now().isoformat()
+    now = utc_now()
+    def event_time(value):
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            return None
+    observed_at = event_time(payload.get("observed_at"))
+    event_at = min(now, observed_at) if observed_at else now
+    now_iso = event_at.isoformat()
 
     # A chapter is considered read only after the reader reaches the end zone.
     # Never turn an already-completed chapter back into incomplete when someone
     # opens it again and saves a smaller scroll position during a reread.
     existing_progress = db_select(
         "user_chapter_progress",
-        select="completed,progress_percent",
+        select="completed,progress_percent,scroll_position,last_read_at",
         filters={
             "telegram_user_id": f"eq.{telegram_user_id}",
             "chapter_id": f"eq.{chapter_id}",
@@ -356,6 +369,15 @@ def save_user_progress(telegram_user_id: int, payload: dict[str, Any]) -> dict[s
     was_completed = bool(existing_progress and existing_progress[0].get("completed"))
     completed = bool(payload.get("completed", False)) or progress_percent >= 0.9 or was_completed
 
+    previous = existing_progress[0] if existing_progress else {}
+    previous_at = event_time(previous.get("last_read_at"))
+    if previous_at and previous_at > event_at:
+        progress_percent = to_float(previous.get("progress_percent"), 0.0)
+        scroll_position_px = to_int(previous.get("scroll_position"), 0)
+        chapter_time = previous_at.isoformat()
+    else:
+        chapter_time = now_iso
+
     progress_row = {
         "telegram_user_id": telegram_user_id,
         "novel_id": novel_id,
@@ -363,24 +385,22 @@ def save_user_progress(telegram_user_id: int, payload: dict[str, Any]) -> dict[s
         "progress_percent": progress_percent,
         "scroll_position": scroll_position_px,
         "completed": completed,
-        "last_read_at": now_iso,
+        "last_read_at": chapter_time,
     }
     novel_state_row = {
         "telegram_user_id": telegram_user_id,
         "novel_id": novel_id,
         "is_reading": True,
-        "is_finished": False,
         "last_chapter_id": chapter_id,
         "last_read_at": now_iso,
     }
 
     _save_chapter_progress_compat(progress_row)
-    db_upsert(
-        "user_novel_state",
-        [novel_state_row],
-        "telegram_user_id,novel_id",
-        batch_size=1,
-    )
+    latest = db_select("user_novel_state", select="last_read_at", filters={
+        "telegram_user_id": f"eq.{telegram_user_id}", "novel_id": f"eq.{novel_id}"}, limit=1)
+    latest_at = event_time(latest[0].get("last_read_at")) if latest else None
+    if not latest_at or latest_at <= event_at:
+        db_upsert("user_novel_state", [novel_state_row], "telegram_user_id,novel_id", batch_size=1)
 
     return {
         **progress_row,
