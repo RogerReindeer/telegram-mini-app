@@ -313,3 +313,12 @@ test('library list reconciliation does not detach unchanged cards', () => {
   api.reconcileLibraryList(container,[c,a,b]);
   assert.equal(moves,before);
 });
+
+test('reader scrolling respects reduced motion and older WebViews', () => {
+  const {api,context} = harness('settings.js','readerScrollBehavior');
+  assert.equal(api.readerScrollBehavior(),'smooth');
+  context.window.matchMedia = query => ({ matches:query.includes('reduce') });
+  assert.equal(api.readerScrollBehavior(),'auto');
+  context.window.matchMedia = () => ({matches:false});
+  assert.equal(api.readerScrollBehavior(),'smooth');
+});

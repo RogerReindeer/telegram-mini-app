@@ -8,10 +8,11 @@
 
   <link rel="stylesheet" href="{{ static_url('style.css') }}" />
   <link rel="stylesheet" href="{{ static_url('enhancements.css') }}" />
+  <link rel="stylesheet" href="{{ static_url('reader-polish.css') }}" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 
-<body class="ui-audit-v64 page-library library-redesign library-v4">
+<body class="ui-v264 ui-audit-v64 page-library library-redesign library-v4">
   {% set header_fox = fox.fox_peek_right or fox.fox_peek_left or fox.fox_peek or fox.fox_pic or fox.fox_sitting_front or fox.fox_heart or fox.fox_side %}
   {% set empty_fox = fox.fox_sleeping or fox.fox_laying_paws or fox.fox_sitting_front or fox.fox_pic or fox.fox_peek_right or fox.fox_side %}
   {% set card_fox = fox.fox_peek_right or fox.fox_peek_left or fox.fox_heart or fox.fox_pic or fox.fox_side %}
@@ -36,13 +37,13 @@
 
       <section class="library-actions library-actions-v4" aria-label="Инструменты библиотеки">
         <button class="library-action-button" type="button" id="librarySearchToggle" aria-controls="librarySearchPanel" aria-expanded="false">
-          <span class="library-action-icon">⌕</span>
+          <svg class="ui264-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
           <span>Поиск</span>
           <span class="library-action-count" id="librarySearchCount" hidden>0</span>
         </button>
 
         <button class="library-action-button" type="button" id="libraryFilterToggle" aria-controls="libraryFilterSheet" aria-expanded="false">
-          <span class="library-action-icon">☷</span>
+          <svg class="ui264-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--ui264-surface)"/><circle cx="15" cy="12" r="2" fill="var(--ui264-surface)"/><circle cx="10" cy="18" r="2" fill="var(--ui264-surface)"/></svg>
           <span>Фильтры</span>
           <span class="library-action-count" id="libraryFilterCount" hidden>0</span>
         </button>
@@ -58,7 +59,7 @@
           <button type="button" class="library-search-close" data-search-close aria-label="Закрыть поиск">×</button>
         </div>
         <label class="library-search-input-wrap">
-          <span aria-hidden="true">⌕</span>
+          <svg class="ui264-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
           <input
             id="librarySearchInput"
             type="search"
@@ -436,7 +437,7 @@
             <span id="libraryDynamicTagHint"></span>
           </div>
           <label class="library-filter-tag-search">
-            <span aria-hidden="true">⌕</span>
+            <svg class="ui264-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
             <input type="search" id="libraryTagFilterSearch" placeholder="Найти тег" autocomplete="off" aria-label="Найти тег">
           </label>
           <div class="library-filter-chips library-filter-dynamic-chips" id="libraryDynamicTagChips">

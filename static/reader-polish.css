@@ -1,0 +1,419 @@
+/* v264 — reader interface: shared surfaces, restrained status colors,
+   stable mobile geometry and composited navigation feedback.
+   View-only overrides: no access rules, content or reading preferences. */
+body.ui-v264 {
+  --ui264-surface: #fffaf5;
+  --ui264-ink: #30221c;
+  --ui264-muted: #705e54;
+  --ui264-line: #e7d9cd;
+  --ui264-shadow: 0 3px 12px rgba(58,36,22,.07);
+  --ui264-radius: 18px;
+}
+body.ui-v264[data-site-theme="dark"],
+body.ui-v264[data-resolved-theme="dark"] {
+  --ui264-surface: #221b18;
+  --ui264-ink: #f7ede5;
+  --ui264-muted: #c9b9ae;
+  --ui264-line: #49382e;
+  --ui264-shadow: 0 3px 12px rgba(0,0,0,.18);
+}
+
+/* Consistent, compact visual hierarchy without changing section ordering. */
+body.ui-v264.page-library .library-hero-v4 {
+  min-height: 0 !important;
+  padding: 18px 4px 15px !important;
+  align-items: center !important;
+  gap: 12px !important;
+}
+body.ui-v264.page-library .library-hero h1 {
+  font-size: clamp(32px, 8.6vw, 48px) !important;
+  letter-spacing: -.042em !important;
+  line-height: 1.1 !important;
+  color: var(--ui264-ink) !important;
+}
+body.ui-v264.page-library .library-hero p { color: var(--ui264-muted) !important; font-size: 13px !important; }
+body.ui-v264.page-library .library-hero-fox {
+  width: clamp(65px, 21vw, 96px) !important;
+  height: clamp(65px, 21vw, 96px) !important;
+  filter: none !important;
+}
+body.ui-v264.page-library .library-brand {
+  font-size: 11px !important;
+  letter-spacing: .045em !important;
+  line-height: 1.25 !important;
+  margin-bottom: 8px !important;
+}
+body.ui-v264.page-library .library-action-button {
+  min-height: 46px !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.ui-v264.page-library .library-action-button:is(.is-active,.has-value) {
+  box-shadow: inset 0 0 0 1px var(--accent) !important;
+}
+body.ui-v264 .ui264-icon {
+  display: inline-block;
+  vertical-align: middle;
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+  fill: none;
+  flex: none;
+}
+body.ui-v264.page-library .library-discovery-summary {
+  padding: 9px 3px !important;
+  margin-bottom: 8px !important;
+}
+body.ui-v264.page-library .library-mobile-hint {
+  padding: 0 3px !important;
+  margin: 0 0 17px !important;
+  background: transparent !important;
+  color: var(--ui264-muted) !important;
+  font-size: 11.5px !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+body.ui-v264.page-library .library-section-header {
+  min-height: 44px !important;
+  padding: 4px 3px !important;
+  color: var(--ui264-ink) !important;
+}
+body.ui-v264.page-library .library-section-count {
+  font-variant-numeric: tabular-nums;
+  min-width: 24px !important;
+  height: 24px !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
+}
+body.ui-v264.page-library .library-section-helper {
+  color: var(--ui264-muted) !important;
+  line-height: 1.45 !important;
+}
+body.ui-v264.page-library .library-section-list { gap: 10px !important; }
+
+/* Status remains visible in both the card tint and the existing status label.
+   A shallower tint lets cover artwork and the title remain the focal point. */
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 {
+  --ui264-status: #b98531;
+  --ui264-status-mix: 9%;
+  border: 1px solid color-mix(in srgb,var(--ui264-status) 34%,var(--ui264-line)) !important;
+  border-inline-start: 3px solid var(--ui264-status) !important;
+  border-radius: var(--ui264-radius) !important;
+  background: color-mix(in srgb,var(--ui264-status) var(--ui264-status-mix),var(--ui264-surface)) !important;
+  box-shadow: var(--ui264-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+body.ui-v264.page-library.library-v4 article.library-book-card-v4[data-status="completed"] { --ui264-status: #41965f; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4[data-status="in_progress"] { --ui264-status: #cc9230; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4[data-status="paused"] { --ui264-status: #a583b7; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4.is-soon { --ui264-status: #559bc9; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4.is-subscription { --ui264-status: #b18b52; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4.is-new { --ui264-status: var(--accent); }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4.is-favorite { border-inline-start-width: 4px !important; }
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-book-title {
+  color: var(--ui264-ink) !important;
+  letter-spacing: -.018em !important;
+}
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-book-subtitle,
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-progress-text {
+  color: var(--ui264-muted) !important;
+}
+body.ui-v264.page-library .library-book-cover,
+body.ui-v264.page-library .library-cover-frame { border-radius: 12px !important; }
+body.ui-v264.page-library .library-book-cover { box-shadow: 0 2px 6px rgba(0,0,0,.13) !important; }
+body.ui-v264.page-library .library-book-menu {
+  min-width: 40px !important;
+  min-height: 40px !important;
+  border-radius: 12px !important;
+}
+body.ui-v264.page-library .library-card-access-row {
+  gap: 4px 7px !important;
+  font-variant-numeric: tabular-nums;
+}
+body.ui-v264.page-library .library-progress-track { height: 5px !important; }
+body.ui-v264.page-library .library-card-tags .library-mini-tag {
+  box-shadow: none !important;
+  max-width: 100% !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.ui-v264.page-library .library-continue-panel,
+body.ui-v264.page-library .library-update-banner,
+body.ui-v264.page-library .library-search-panel {
+  border-radius: var(--ui264-radius) !important;
+  box-shadow: var(--ui264-shadow) !important;
+  backdrop-filter: none !important;
+}
+body.ui-v264.page-library .library-continue-card {
+  border-radius: 13px !important;
+  box-shadow: none !important;
+}
+body.ui-v264.page-library .library-search-input-wrap:focus-within,
+body.ui-v264.page-library .library-filter-tag-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+body.ui-v264.page-library .library-filter-panel {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+}
+body.ui-v264.page-library .library-filter-content { overscroll-behavior: contain; }
+body.ui-v264.page-library .library-filter-chips button { min-height: 38px; }
+body.ui-v264.page-library .library-filter-sheet { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.ui-v264.page-library .library-filter-footer { box-shadow: none !important; }
+
+/* Book details: calmer panels and clear distinction between read/current/locked. */
+body.ui-v264.page-novel .novel-toc-hero,
+body.ui-v264.page-novel .novel-description-card,
+body.ui-v264.page-novel .character-card,
+body.ui-v264.page-novel .chapters-section-v2 {
+  border-radius: var(--ui264-radius) !important;
+  box-shadow: var(--ui264-shadow) !important;
+}
+body.ui-v264.page-novel .novel-hero-blur { opacity: .16 !important; }
+body.ui-v264.page-novel .novel-toc-cover-panel .novel-cover-large { border-radius: 13px !important; }
+body.ui-v264.page-novel .novel-toc-title-row h1 {
+  letter-spacing: -.02em !important;
+  overflow-wrap: anywhere !important;
+}
+body.ui-v264.page-novel .novel-toc-full-title { line-height: 1.4 !important; }
+body.ui-v264.page-novel .novel-description-v2-content { line-height: 1.65 !important; }
+body.ui-v264.page-novel .novel-read-action .primary-read-button {
+  min-height: 48px !important;
+  border-radius: 14px !important;
+  box-shadow: 0 3px 10px var(--zb-theme-accent-shadow,rgba(175,88,30,.18)) !important;
+}
+body.ui-v264.page-novel .chapter-row-v2 {
+  min-height: 52px !important;
+  border-radius: 12px !important;
+  gap: 9px !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+body.ui-v264.page-novel .chapter-row-v2 .chapter-title {
+  display: block !important;
+  max-height: none !important;
+  -webkit-line-clamp: unset !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  line-height: 1.36 !important;
+}
+body.ui-v264.page-novel .chapter-row-v2.chapter-row-current {
+  border-inline-start: 3px solid var(--accent) !important;
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb,var(--accent) 10%,var(--ui264-surface)) !important;
+}
+body.ui-v264.page-novel .chapter-row-v2.chapter-row-read:not(.chapter-row-current) {
+  border-inline-start: 3px solid #41965f !important;
+}
+body.ui-v264.page-novel .chapter-row-v2.chapter-row-locked {
+  opacity: 1 !important;
+}
+body.ui-v264.page-novel .chapter-row-v2.chapter-row-locked .chapter-title { color: var(--ui264-muted) !important; }
+body.ui-v264.page-novel .volume-header-v2 {
+  text-transform: none !important;
+  border-radius: 10px !important;
+  letter-spacing: .015em;
+  color: var(--ui264-ink) !important;
+}
+
+/* Reader: preserve the selected colors, font size and line spacing.
+   The page reserves the control rail once, not again inside the text panel. */
+body.ui-v264.page-chapter {
+  background: var(--reader-page-bg) !important;
+}
+body.ui-v264.page-chapter .chapter-header {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+body.ui-v264.page-chapter .chapter-header h1 {
+  color: var(--reader-text-color) !important;
+  font-size: clamp(23px,6.1vw,36px) !important;
+  letter-spacing: -.025em !important;
+  line-height: 1.18 !important;
+}
+body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) {
+  background: var(--reader-bg) !important;
+  color: var(--reader-text-color) !important;
+  border-radius: 15px !important;
+  border: 1px solid color-mix(in srgb,var(--reader-text-color) 12%,transparent) !important;
+  box-shadow: none !important;
+  padding: clamp(16px,3.8vw,32px) !important;
+}
+body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) :is(img,video) {
+  max-width: 100% !important;
+  height: auto;
+}
+body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) :is(pre,table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) > :last-child { margin-bottom: 0 !important; }
+body.ui-v264.page-chapter .chapter-content-shell-preview .chapter-locked-card {
+  border-radius: var(--ui264-radius) !important;
+  box-shadow: var(--ui264-shadow) !important;
+  padding: clamp(12px,4vw,25px) !important;
+}
+body.ui-v264.page-chapter .chapter-paywall-actions :is(a,button) { min-height: 44px; }
+body.ui-v264.page-chapter .chapter-end-gate { border-radius: var(--ui264-radius) !important; box-shadow: var(--ui264-shadow) !important; }
+
+/* Floating rails: only the primary navigation action needs a filled accent.
+   Opaque surfaces avoid expensive scrolling backdrop composition. */
+body.ui-v264 :is(.reader-floating-controls,.toc-floating-controls) {
+  background: var(--ui264-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--ui264-line) !important;
+  box-shadow: 0 4px 15px rgba(0,0,0,.15) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.ui-v264 .reader-floating-controls { padding: 4px !important; gap: 5px !important; border-radius: 24px !important; }
+body.ui-v264 .reader-floating-button:not(.is-primary),
+body.ui-v264 .toc-floating-nav-button {
+  background: var(--ui264-surface) !important;
+  color: var(--ui264-ink) !important;
+  border-color: var(--ui264-line) !important;
+  box-shadow: none !important;
+}
+body.ui-v264 .reader-floating-button.is-primary,
+body.ui-v264 .toc-floating-main-button { box-shadow: none !important; }
+body.ui-v264 .reader-floating-controls.is-end-gate-visible {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+body.ui-v264 .toc-floating-controls { border-radius: 16px !important; }
+body.ui-v264 .toc-floating-main-button { border-radius: 10px !important; }
+
+/* Keyboard and touch: focus is visible, hover affects only pointer devices. */
+body.ui-v264 :is(button,a,[role="link"]):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 3px !important;
+}
+body.ui-v264 :is(button,a) { -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  body.ui-v264.page-library.library-v4 article.library-book-card-v4:hover {
+    border-color: var(--ui264-status) !important;
+  }
+  body.ui-v264 :is(.chapter-row-v2,.library-action-button,.reader-floating-button,.toc-floating-nav-button):hover {
+    border-color: var(--accent) !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.ui-v264 :is(.library-book-card-v4,.chapter-row-v2,.library-action-button,.library-book-menu,.reader-floating-button,.toc-floating-nav-button) {
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, opacity 140ms ease !important;
+  }
+  body.ui-v264 :is(.reader-floating-controls,.toc-floating-controls) {
+    transition: opacity 160ms ease, transform 180ms ease, visibility 160ms ease !important;
+  }
+}
+@media (max-width: 720px) {
+  body.ui-v264.page-chapter:not(.reader-is-locked) .chapter-layout {
+    padding-inline-start: max(10px,env(safe-area-inset-left)) !important;
+    padding-inline-end: calc(max(8px,env(safe-area-inset-right)) + 58px) !important;
+  }
+  body.ui-v264.page-chapter.reader-is-locked .chapter-layout {
+    padding-inline: max(10px,env(safe-area-inset-left),env(safe-area-inset-right)) !important;
+  }
+}
+@media (max-width: 390px) {
+  body.ui-v264.page-library .library-hero-v4 { gap: 7px !important; }
+  body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-book-topline {
+    grid-template-columns: minmax(0,1fr) 40px !important;
+    gap: 3px !important;
+  }
+  body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) { padding: 13px !important; }
+  body.ui-v264.page-chapter:not(.reader-is-locked) .chapter-layout {
+    padding-inline-end: calc(max(8px,env(safe-area-inset-right)) + 53px) !important;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body.ui-v264.page-chapter:not(.reader-is-locked) .chapter-layout { padding-inline-end: calc(max(8px,env(safe-area-inset-right)) + 58px) !important; }
+  body.ui-v264 .reader-floating-controls { bottom: calc(60px + env(safe-area-inset-bottom)) !important; gap: 2px !important; }
+  body.ui-v264 .reader-floating-button { min-height: 36px !important; height: 36px !important; }
+  body.ui-v264 .zb-reader-settings-button { bottom: calc(12px + env(safe-area-inset-bottom)) !important; right: calc(max(8px,env(safe-area-inset-right)) + 52px) !important; }
+  body.ui-v264 .reader-controls-visibility-toggle { bottom: calc(12px + env(safe-area-inset-bottom)) !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.ui-v264 *, body.ui-v264 *::before, body.ui-v264 *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Final responsive adjustments from real rendered mobile fixtures. */
+body.ui-v264.page-library:not([data-site-theme="dark"]):not([data-resolved-theme="dark"]),
+body.ui-v264.page-novel:not([data-site-theme="dark"]):not([data-resolved-theme="dark"]) {
+  background: linear-gradient(160deg,#fff8eb 0%,#f7eee2 100%) !important;
+}
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-book-title {
+  text-transform: none !important;
+  font-weight: 800 !important;
+}
+body.ui-v264.page-library .library-action-button .ui264-icon,
+body.ui-v264.page-library .library-search-input-wrap .ui264-icon {
+  fill: none !important;
+}
+body.ui-v264.page-library .library-action-button .ui264-icon circle {
+  fill: var(--ui264-surface) !important;
+}
+body.ui-v264.page-novel .novel-back-button {
+  background: var(--ui264-surface) !important;
+  color: var(--ui264-ink) !important;
+  border: 1px solid var(--ui264-line) !important;
+  box-shadow: none !important;
+}
+body.ui-v264.page-novel .novel-toc-title-row .novel-title-main-v2 h1 {
+  font-size: clamp(22px,4.7vw,34px) !important;
+  line-height: 1.18 !important;
+}
+body.ui-v264.page-chapter .chapter-header,
+body.ui-v264.page-chapter .chapter-content-shell {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+body.ui-v264.page-chapter .chapter-content-shell {
+  padding: 0 !important;
+  width: 100% !important;
+}
+body.ui-v264.page-chapter .chapter-subtitle .meta-pill {
+  max-width: 100% !important;
+  min-width: 0 !important;
+  width: fit-content !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  line-height: 1.35 !important;
+  color: var(--reader-text-color) !important;
+}
+body.ui-v264.page-chapter .chapter-content:not(.chapter-locked-card) {
+  /* The reading card must not inherit the site dark/light theme. */
+  background: var(--reader-bg) !important;
+  color: var(--reader-text-color) !important;
+}
+body.ui-v264.page-chapter .reader-floating-controls .reader-floating-button.is-primary {
+  background: var(--accent) !important;
+  color: var(--zb-theme-on-accent,#fff) !important;
+  border-color: var(--accent) !important;
+}
+body.ui-v264.page-chapter .chapter-content-shell-preview .chapter-locked-card {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+@media (min-width: 721px) and (max-width: 1020px) {
+  body.ui-v264.page-chapter:not(.reader-is-locked) .chapter-layout {
+    padding-inline-end: calc(max(12px,env(safe-area-inset-right)) + 58px) !important;
+  }
+}

@@ -6,9 +6,10 @@
   <title>{{ novel.display_title }} — {{ app_title }}</title>
   <link rel="stylesheet" href="{{ static_url('style.css') }}" />
   <link rel="stylesheet" href="{{ static_url('enhancements.css') }}" />
+  <link rel="stylesheet" href="{{ static_url('reader-polish.css') }}" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-<body class="toc-audit-v65 page-novel novel-redesign-page">
+<body class="ui-v264 toc-audit-v65 page-novel novel-redesign-page">
   {% set title_fox = fox.fox_heart or fox.fox_sitting_front or fox.fox_pic or fox.fox_peek_right or fox.fox_peek_left or fox.fox_peek %}
   {% set side_fox = fox.fox_side or fox.fox_laying_paws or fox.fox_pic or fox.fox_peek_right or fox.fox_peek %}
   {% set has_readable_chapters = (novel.available_chapters_count or 0) > 0 %}

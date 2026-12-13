@@ -431,3 +431,19 @@ def test_library_discovery_has_grouped_filters_dynamic_tags_and_fuzzy_search():
     assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in enhancements
     assert ".library-discovery-summary {" in enhancements
     assert "border-bottom: 0;" in enhancements
+
+
+def test_v264_visual_layer_is_scoped_to_reader_pages_and_keeps_all_content():
+    for name in ("library", "novel", "chapter"):
+        source = (ROOT / "templates" / f"{name}.html").read_text(encoding="utf-8")
+        assert "static_url('reader-polish.css')" in source
+        assert source.index("static_url('enhancements.css')") < source.index("static_url('reader-polish.css')")
+        assert 'class="ui-v264 ' in source
+    chapter = (ROOT / "templates" / "chapter.html").read_text(encoding="utf-8")
+    assert "{% if is_locked %} reader-is-locked{% endif %}" in chapter
+    assert "{% if not is_locked %}" in chapter
+    assert "data-cache-chapter-content" in chapter
+    css = (ROOT / "static" / "reader-polish.css").read_text(encoding="utf-8")
+    assert "prefers-reduced-motion: reduce" in css
+    assert "var(--reader-bg)" in css
+    assert "var(--reader-text-color)" in css

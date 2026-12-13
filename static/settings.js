@@ -2702,6 +2702,10 @@
     window.addEventListener("resize", requestUpdate, { passive: true });
   }
 
+  function readerScrollBehavior() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  }
+
   function initReaderFloatingControls() {
     const page = document.querySelector("[data-chapter-page]");
     const controls = document.querySelector("[data-reader-floating-controls]");
@@ -2712,13 +2716,13 @@
 
     const scrollByPage = function (direction) {
       const distance = Math.max(260, Math.round(window.innerHeight * 0.82));
-      window.scrollBy({ top: direction * distance, behavior: "smooth" });
+      window.scrollBy({ top: direction * distance, behavior: readerScrollBehavior() });
     };
 
     if (upButton) {
       upButton.addEventListener("click", function () {
         if (window.scrollY <= Math.max(80, window.innerHeight * 0.18)) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
+          window.scrollTo({ top: 0, behavior: readerScrollBehavior() });
           return;
         }
         scrollByPage(-1);
@@ -3281,7 +3285,7 @@
         const targetId = button.dataset.chapterJump === "end" ? "chapterListEnd" : "chapterListStart";
         const target = document.getElementById(targetId);
         if (!target) return;
-        target.scrollIntoView({ behavior: "smooth", block: button.dataset.chapterJump === "end" ? "end" : "start" });
+        target.scrollIntoView({ behavior: readerScrollBehavior(), block: button.dataset.chapterJump === "end" ? "end" : "start" });
       });
     });
   }

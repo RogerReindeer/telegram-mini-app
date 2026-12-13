@@ -1067,7 +1067,7 @@
   const TOC_HIDDEN_KEY = "zefirki_toc_controls_hidden";
   const READER_HIDDEN_KEY = "zefirki_reader_controls_hidden";
   function qs(selector, root) { return (root || document).querySelector(selector); }
-  function scrollToTarget(id, block) { const target = document.getElementById(id); if (target) target.scrollIntoView({ behavior: "smooth", block: block || "start" }); }
+  function scrollToTarget(id, block) { const target = document.getElementById(id); const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; if (target) target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: block || "start" }); }
   function isTopReadButtonVisible(sourceButton) {
     if (!sourceButton) return false;
     const rect = sourceButton.getBoundingClientRect();
@@ -1147,8 +1147,16 @@
     bottom.addEventListener("click", function (event) { event.stopPropagation(); scrollToTarget("chapterListEnd", chapterList ? "end" : "start"); });
     controls.addEventListener("click", function (event) { event.stopPropagation(); });
     toggle.addEventListener("click", function (event) { event.stopPropagation(); applyTocHidden(!document.body.classList.contains("toc-floating-controls-hidden")); });
-    window.addEventListener("scroll", syncVisibility, { passive: true });
-    window.addEventListener("resize", syncVisibility, { passive: true });
+    let visibilityFrame = 0;
+    const queueVisibility = function () {
+      if (visibilityFrame) return;
+      visibilityFrame = window.requestAnimationFrame(function () {
+        visibilityFrame = 0;
+        syncVisibility();
+      });
+    };
+    window.addEventListener("scroll", queueVisibility, { passive: true });
+    window.addEventListener("resize", queueVisibility, { passive: true });
     if ("IntersectionObserver" in window) {
       try { new IntersectionObserver(syncVisibility, { threshold: [0, .1, .45, .9, 1] }).observe(sourceButton); } catch (error) {}
     }
