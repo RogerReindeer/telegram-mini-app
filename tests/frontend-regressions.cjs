@@ -259,3 +259,57 @@ test('reader batches unchanged scroll samples and immediately syncs the 90% comp
   ctx.api.saveVisibleProgress(element,{sync:true});
   assert.equal(network.length,1);
 });
+
+test('library search preserves Cyrillic and CJK, supports typos, and uses exact catalogue tags', () => {
+  const { api } = harness('settings.js', 'cardMatchesQuery,cardMatchesFilterChip');
+  const card = { dataset: {novelTitle:'Ёжик и тайна', originalTitle:'翠竹', description:'Романтика в истории, слэш не указан', tags:'Сянься/Уся\nДворцы/Интриги', relation:'Гет'}, classList:{contains:()=>false} };
+  assert.equal(api.cardMatchesQuery(card,'ежик 翠竹'), true);
+  assert.equal(api.cardMatchesQuery(card,'историа'), true);
+  assert.equal(api.cardMatchesFilterChip(card,'Романтика'), false);
+  assert.equal(api.cardMatchesFilterChip(card,'Сянься/Уся'), true);
+  assert.equal(api.cardMatchesFilterChip(card,'Сянься'), false);
+  assert.equal(api.cardMatchesFilterChip(card,'Слэш'), false);
+  assert.equal(api.cardMatchesFilterChip(card,'Гет'), true);
+});
+
+test('facets omit only their own group, and selections combine OR within / AND across', () => {
+  const {api} = harness('settings.js','compileLibraryFilter,evaluateLibraryFilter,matchesLibraryFacet');
+  const card = {dataset:{novelTitle:'Лотосинка',tags:'Сянься/Уся',status:'completed',cardState:'start'},classList:{contains:()=>false}};
+  const filter = api.compileLibraryFilter({query:'лотос',chips:['Романтика','Сянься/Уся','in_progress']});
+  const result = api.evaluateLibraryFilter(card,filter);
+  assert.equal(result.queryMatches,true);
+  assert.deepEqual(Array.from(result.failedGroups),['project']);
+  assert.equal(api.matchesLibraryFacet(result,'project'),true);
+  assert.equal(api.matchesLibraryFacet(result,'tag'),false);
+  assert.equal(api.matchesLibraryFacet(api.evaluateLibraryFilter(card,api.compileLibraryFilter({query:'zzzzzz',chips:[]})),'tag'),false);
+});
+
+test('library read count deduplicates per novel and keeps split chapter IDs', () => {
+  const {api} = harness('settings.js','indexReadCounts');
+  const counts = api.indexReadCounts(['1-3','1-3','1-3-1','11-3']);
+  assert.equal(counts.get('1'),2);
+  assert.equal(counts.get('11'),1);
+});
+
+test('library list reconciliation does not detach unchanged cards', () => {
+  const {api} = harness('settings.js','reconcileLibraryList');
+  let moves=0;
+  const container={children:[],insertBefore(card,anchor){
+    moves++;
+    const old=this.children.indexOf(card);
+    if(old>=0)this.children.splice(old,1);
+    this.children.splice(anchor===null?this.children.length:this.children.indexOf(anchor),0,card);
+  }};
+  const make=()=>({parentNode:container,get nextElementSibling(){
+    return container.children[container.children.indexOf(this)+1]||null;
+  }});
+  const a=make(), b=make(), c=make();
+  container.children=[a,b,c];
+  api.reconcileLibraryList(container,[a,b,c]);
+  assert.equal(moves,0);
+  api.reconcileLibraryList(container,[c,a,b]);
+  assert.deepEqual(container.children,[c,a,b]);
+  const before=moves;
+  api.reconcileLibraryList(container,[c,a,b]);
+  assert.equal(moves,before);
+});

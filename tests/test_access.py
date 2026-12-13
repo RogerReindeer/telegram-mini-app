@@ -271,3 +271,44 @@ def test_unverified_reader_sees_only_initial_loading_gate(monkeypatch):
     assert not soup.select_one('[data-gate-view="loading"]').has_attr("hidden")
     assert soup.select_one('[data-gate-view="denied"]').has_attr("hidden")
     assert soup.select_one('[data-gate-view="error"]').has_attr("hidden")
+
+
+def test_library_role_counts_cache_invalidates_sources_and_date(monkeypatch):
+    from app.services import reader
+    from app.cache import app_cache
+
+    app_cache.clear("catalog")
+    calls = []
+    monkeypatch.setattr(reader, "catalog_cache_ttl", lambda: 60)
+    monkeypatch.setattr(reader, "today_iso", lambda: "2026-12-13")
+    def count(chapters, novel):
+        calls.append(chapters)
+        return {"free_chapters_count": 1, "traveler_chapters_count": 2, "keeper_chapters_count": 3}
+    monkeypatch.setattr(reader, "source_backed_access_counts", count)
+    novel = {"id": 91827, "available_chapters_count": 1}
+    chapters = [{"chapter_id": "91827-1", "telegraph_url": "https://telegra.ph/test"}]
+    try:
+        assert reader.source_backed_access_counts_for_profile(chapters, novel, make_profile())["available_chapters_count"] == 1
+        novel["available_chapters_count"] = 3
+        assert reader.source_backed_access_counts_for_profile(chapters, novel, make_profile("keeper"))["available_chapters_count"] == 3
+        assert len(calls) == 1
+        chapters[0]["telegraph_url"] = ""
+        reader.source_backed_access_counts_for_profile(chapters, novel, make_profile())
+        assert len(calls) == 2
+        monkeypatch.setattr(reader, "today_iso", lambda: "2026-12-14")
+        reader.source_backed_access_counts_for_profile(chapters, novel, make_profile())
+        assert len(calls) == 3
+    finally:
+        app_cache.clear("catalog")
+
+
+def test_complete_library_snapshot_does_not_show_missing_chapters():
+    from app.services.reader import prepare_library_novels_for_access
+
+    novel = {"id": 91828, "novel_id": 91828, "title": "Test", "free_chapters_count": 7,
+             "traveler_chapters_count": 7, "keeper_chapters_count": 7, "total_chapters": 7}
+    [item] = prepare_library_novels_for_access([novel], [], {"__fast_access_profile": make_profile()},
+                                               complete_chapter_snapshot=True)
+    assert item["available_chapters_count"] == 0
+    assert item["free_chapters_count"] == 0
+    assert item["keeper_chapters_count"] == 0

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import re
+import hashlib
+import json
 from typing import Any
 
+from ..cache import app_cache, catalog_cache_ttl
 from ..utils import (
     clean_value,
     is_date_open,
@@ -12,6 +15,7 @@ from ..utils import (
     to_bool,
     to_float,
     to_int,
+    today_iso,
 )
 from .access import (
     access_copy,
@@ -1013,11 +1017,36 @@ def source_backed_access_counts(
     }
 
 
+def cached_source_backed_access_counts(chapters: list[dict], novel: dict) -> dict[str, int]:
+    """Cache only anonymous role totals, never a user's access decision.
+
+    Both source rows and the UTC release day are part of the fingerprint, so
+    edits, removed sources and scheduled chapter releases cannot reuse totals.
+    """
+    novel_id = clean_value(novel.get("novel_id") or novel.get("id"))
+    if not novel_id:
+        return source_backed_access_counts(chapters, novel)
+    source_novel = {key: value for key, value in novel.items()
+                    if key != "available_chapters_count"}
+    fingerprint = hashlib.sha256(json.dumps(
+        [today_iso(), source_novel, chapters], ensure_ascii=False,
+        sort_keys=True, default=str, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+    key = f"catalog:library_counts:{novel_id}"
+    cached = app_cache.get(key)
+    if cached is not None and cached["fingerprint"] == fingerprint:
+        return cached["counts"]
+    counts = source_backed_access_counts(chapters, novel)
+    app_cache.set(key, {"fingerprint": fingerprint, "counts": counts},
+                  catalog_cache_ttl(), namespace="catalog")
+    return counts
+
+
 def source_backed_access_counts_for_profile(
     chapters: list[dict], novel: dict, profile: dict[str, Any]
 ) -> dict[str, int]:
     """Count only genuinely readable chapter rows for the current profile."""
-    counts = source_backed_access_counts(chapters, novel)
+    counts = cached_source_backed_access_counts(chapters, novel)
     role = normalize_required_role(profile.get("role") or "guest")
     if profile.get("has_full_book_access"):
         available = max(
@@ -1036,7 +1065,8 @@ def source_backed_access_counts_for_profile(
 
 
 def prepare_library_novels_for_access(
-    novels: list[dict], chapters: list[dict], viewer: dict[str, Any] | None
+    novels: list[dict], chapters: list[dict], viewer: dict[str, Any] | None,
+    *, complete_chapter_snapshot: bool = False,
 ) -> list[dict]:
     """Prepare visible cards and rebuild access counters from real chapter sources."""
     viewer = viewer or {}
@@ -1072,12 +1102,10 @@ def prepare_library_novels_for_access(
 
         prepared["available_chapters_count"] = stored_available_chapters_for_profile(prepared, profile)
 
-        # The router supplies chapter rows only for counters that disagree with
-        # the NovelStatus endpoint hint. Recount those rows from real sources so
-        # split endpoints such as ``12-1`` and bare endpoints such as ``1`` are
-        # represented by the correct number of technical reading units.
+        # Recount real sources, including an empty authoritative snapshot.
+        # Partial callers can still use stored counters for omitted novels.
         novel_chapters = grouped_chapters.get(novel_id_text, [])
-        if novel_chapters:
+        if novel_chapters or complete_chapter_snapshot:
             recovered = source_backed_access_counts_for_profile(novel_chapters, prepared, profile)
             prepared.update(recovered)
             prepared["released_subscription_chapters_count"] = (

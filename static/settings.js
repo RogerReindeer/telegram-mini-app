@@ -1103,24 +1103,46 @@
     });
   }
 
+  const librarySearchIndex = new WeakMap();
+  const libraryStateCache = new WeakMap();
+  let libraryCards = null;
+  let librarySearchTimer = null;
+
+  function getLibraryCards() {
+    if (!libraryCards) {
+      libraryCards = Array.from(document.querySelectorAll("[data-library-novel-card]"));
+      sortCards(libraryCards);
+    }
+    return libraryCards;
+  }
+
+  function indexReadCounts(readIds) {
+    const counts = new Map();
+    for (const id of new Set((Array.isArray(readIds) ? readIds : []).map(String))) {
+      const dash = id.indexOf("-");
+      if (dash <= 0) continue;
+      const novel = id.slice(0, dash);
+      counts.set(novel, (counts.get(novel) || 0) + 1);
+    }
+    return counts;
+  }
+
   function normalizeLibrarySearchText(value) {
     return String(value || "")
       .toLocaleLowerCase("ru")
       .replace(/ё/g, "е")
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-zа-я0-9]+/gi, " ")
+      .replace(/([a-z])[\u0300-\u036f]+/g, "$1")
+      .normalize("NFC")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
 
   function libraryFilterGroup(chip, explicitGroup) {
     if (explicitGroup) return String(explicitGroup);
-    if (LIBRARY_FILTER_GROUPS[chip]) return LIBRARY_FILTER_GROUPS[chip];
-    const matchingButton = Array.from(document.querySelectorAll("[data-filter-chip], [data-quick-filter]")).find(function (button) {
-      return String(button.dataset.filterChip || button.dataset.quickFilter || "") === String(chip || "");
-    });
-    return matchingButton && matchingButton.dataset.filterGroup ? matchingButton.dataset.filterGroup : "tag";
+    if (Object.prototype.hasOwnProperty.call(LIBRARY_FILTER_GROUPS, chip)) return LIBRARY_FILTER_GROUPS[chip];
+    return "tag";
   }
 
   function libraryFilterLabel(chip) {
@@ -1185,13 +1207,18 @@
       button.addEventListener("click", function () { setOpen(false); toggle.focus({ preventScroll: true }); });
     });
 
-    input.addEventListener("input", function () {
+    const queueSearch = function (event) {
+      if (event.isComposing) return;
       const current = getLibraryFilter();
       current.query = input.value.trim();
       saveLibraryFilter(current);
-      renderLibraryCards();
-    });
+      window.clearTimeout(librarySearchTimer);
+      librarySearchTimer = window.setTimeout(renderLibraryCards, 120);
+    };
+    input.addEventListener("input", queueSearch);
+    input.addEventListener("compositionend", queueSearch);
     input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { renderLibraryCards(); return; }
       if (event.key !== "Escape") return;
       event.preventDefault();
       if (input.value) {
@@ -1229,8 +1256,8 @@
 
     const ignored = new Set(["слэш", "гет", "джен"]);
     const tags = new Map();
-    document.querySelectorAll("[data-library-novel-card]").forEach(function (card) {
-      String(card.dataset.tags || "").split(/[\n;]+/).forEach(function (rawTag) {
+    getLibraryCards().forEach(function (card) {
+      String(card.dataset.tags || "").split(/[\n;,]+/).forEach(function (rawTag) {
         const tag = rawTag.trim();
         const normalized = normalizeLibrarySearchText(tag);
         if (!tag || !normalized || ignored.has(normalized)) return;
@@ -1375,16 +1402,16 @@
       current.chips.push(normalized);
     }
     saveLibraryFilter(current);
-    syncFilterSheetButtons();
     if (shouldRender) renderLibraryCards();
   }
 
   function syncFilterSheetButtons() {
     const current = getLibraryFilter();
+    const selectedGroups = new Set(current.chips.map(chip => libraryFilterGroup(chip)));
     document.querySelectorAll("[data-filter-chip]").forEach(function (button) {
       const chip = button.dataset.filterChip;
       const group = button.dataset.filterGroup || libraryFilterGroup(chip);
-      const groupHasSelection = current.chips.some(function (item) { return libraryFilterGroup(item) === group; });
+      const groupHasSelection = selectedGroups.has(group);
       const active = chip === "all" ? !groupHasSelection : current.chips.includes(chip);
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
@@ -1423,7 +1450,10 @@
     });
     if (filter.query) items.push(`<button type="button" data-clear-search><span>Поиск: ${escapeHtml(filter.query)}</span><b aria-hidden="true">×</b></button>`);
     wrap.hidden = items.length === 0;
-    wrap.innerHTML = items.join("");
+    const markup = items.join("");
+    if (wrap.dataset.renderedFilters === markup) return;
+    wrap.dataset.renderedFilters = markup;
+    wrap.innerHTML = markup;
     wrap.querySelectorAll("[data-remove-filter]").forEach(function (button) {
       button.addEventListener("click", function () { toggleFilterChip(button.dataset.removeFilter, true, button.dataset.filterGroup); });
     });
@@ -1781,8 +1811,20 @@
     }));
   }
 
+  function reconcileLibraryList(container, desired) {
+    let anchor = null;
+    for (let i = desired.length - 1; i >= 0; i--) {
+      const card = desired[i];
+      if (card.parentNode !== container || card.nextElementSibling !== anchor) {
+        container.insertBefore(card, anchor);
+      }
+      anchor = card;
+    }
+  }
+
   function renderLibraryCards() {
-    closeAllCardMenus();
+    window.clearTimeout(librarySearchTimer);
+    librarySearchTimer = null;
 
     const raw = document.getElementById("libraryRawCards");
 
@@ -1790,6 +1832,7 @@
       return;
     }
 
+    closeAllCardMenus();
     const lists = {
       favorite: document.querySelector('[data-section-list="favorite"]'),
       reading: document.querySelector('[data-section-list="reading"]'),
@@ -1809,12 +1852,14 @@
     const storedReadIds = readJson(STORAGE_KEYS.readChapters, []);
     const history = Array.isArray(storedHistory) ? storedHistory : [];
     const readIds = Array.isArray(storedReadIds) ? storedReadIds : [];
-    const hiddenNovels = getIdList(STORAGE_KEYS.hiddenNovels);
-    const favoriteNovels = getIdList(STORAGE_KEYS.favoriteNovels);
-    const completedNovels = getIdList(STORAGE_KEYS.completedNovels);
-    const historyByNovel = {};
+    const hiddenNovels = new Set(getIdList(STORAGE_KEYS.hiddenNovels));
+    const favoriteNovels = new Set(getIdList(STORAGE_KEYS.favoriteNovels));
+    const completedNovels = new Set(getIdList(STORAGE_KEYS.completedNovels));
+    const readCounts = indexReadCounts(readIds);
+    const historyByNovel = Object.create(null);
 
     history.forEach(function (item) {
+      if (!item || !item.novelId) return;
       historyByNovel[String(item.novelId)] = item;
     });
 
@@ -1828,27 +1873,38 @@
       hidden: [],
     };
 
-    const cards = Array.from(document.querySelectorAll("[data-library-novel-card]"));
-
+    const cards = getLibraryCards();
+    const compiled = compileLibraryFilter(filter);
+    const matches = new Map();
+    const unmatched = [];
     cards.forEach(function (card) {
       const novelId = String(card.dataset.novelId || "");
 
-      const state = prepareLibraryCard(card, historyByNovel, readIds, completedNovels);
-      card.dataset.cardState = state;
-      card.dataset.isFavorite = favoriteNovels.includes(novelId) ? "true" : "false";
-      card.dataset.isHidden = hiddenNovels.includes(novelId) ? "true" : "false";
-
-      if (hiddenNovels.includes(novelId)) {
-        if (cardMatchesFilter(card, filter)) {
-          buckets.hidden.push(card);
-        } else {
-          raw.appendChild(card);
-        }
-        return;
+      const favorite = favoriteNovels.has(novelId);
+      const hidden = hiddenNovels.has(novelId);
+      const completed = completedNovels.has(novelId);
+      const historyItem = historyByNovel[novelId];
+      const readCount = readCounts.get(novelId) || 0;
+      const signature = JSON.stringify([favorite, hidden, completed, historyItem, readCount,
+        (window.ZEFIRKI_VIEWER || {}).role, card.dataset.availableChapters]);
+      const cached = libraryStateCache.get(card);
+      const state = cached && cached.signature === signature ? cached.state :
+        prepareLibraryCard(card, historyItem, readCount, completed, favorite);
+      if (!cached || cached.signature !== signature) {
+        libraryStateCache.set(card, {signature, state});
+        card.dataset.cardState = state;
+        card.dataset.isFavorite = favorite ? "true" : "false";
+        card.dataset.isHidden = hidden ? "true" : "false";
       }
 
-      if (!cardMatchesFilter(card, filter)) {
-        raw.appendChild(card);
+      const match = evaluateLibraryFilter(card, compiled);
+      matches.set(card, match);
+      if (!match.queryMatches || match.failedGroups.length) {
+        unmatched.push(card);
+        return;
+      }
+      if (hidden) {
+        buckets.hidden.push(card);
         return;
       }
 
@@ -1860,7 +1916,7 @@
         // 🎁 книга без активной подписки всегда остаётся в отдельном разделе
         // «Подписчикам», даже если раньше была добавлена в избранное.
         buckets.subscription.push(card);
-      } else if (favoriteNovels.includes(novelId)) {
+      } else if (favorite) {
         buckets.favorite.push(card);
       } else if (state === "new" || state === "reading" || state === "waiting_new") {
         buckets.reading.push(card);
@@ -1873,13 +1929,18 @@
       }
     });
 
-    Object.values(buckets).forEach(sortCards);
-
+    // Move only cards whose target section or order actually changed.
+    // Moving outgoing cards first avoids unnecessary moves of adjacent cards.
+    const targets = new Map();
+    Object.keys(lists).forEach(key => buckets[key].forEach(card => targets.set(card, lists[key])));
+    unmatched.forEach(card => targets.set(card, raw));
+    cards.forEach(card => {
+      const target = targets.get(card);
+      if (card.parentNode !== target) target.appendChild(card);
+    });
+    reconcileLibraryList(raw, unmatched);
     Object.keys(lists).forEach(function (key) {
-      lists[key].innerHTML = "";
-      buckets[key].forEach(function (card) {
-        lists[key].appendChild(card);
-      });
+      reconcileLibraryList(lists[key], buckets[key]);
       updateSection(key, buckets[key].length);
     });
 
@@ -1893,12 +1954,12 @@
       empty.hidden = visibleTotal !== 0;
     }
 
-    updateLibraryFilterFacetCounts(cards, filter);
+    updateLibraryFilterFacetCounts(cards, filter, matches);
     updateLibraryDiscoverySummary(visibleTotal, cards.length, filter);
     syncFilterSheetButtons();
     renderActiveFilters();
     renderLibraryUpdateBanner(buckets.reading.concat(buckets.favorite));
-    renderLibraryContinuePanel(history, cards);
+    renderLibraryContinuePanel(history, cards, readCounts);
     updateFilterApplyButton(visibleTotal);
   }
 
@@ -1923,10 +1984,7 @@
     if (preview) preview.textContent = hasConditions ? `Сейчас подходит ${resultText}` : "Подберите историю под настроение";
   }
 
-  function prepareLibraryCard(card, historyByNovel, readIds, completedNovels) {
-    const novelId = String(card.dataset.novelId || "");
-    const historyItem = historyByNovel[novelId];
-    const isCompletedByUser = Array.isArray(completedNovels) && completedNovels.includes(novelId);
+  function prepareLibraryCard(card, historyItem, readCount, isCompletedByUser, isFavorite) {
 
     const chapters = Number(card.dataset.chapters || 0);
     const translated = Number(card.dataset.translatedChapters || 0);
@@ -1962,6 +2020,7 @@
       "is-waiting",
       "is-locked",
       "is-soon",
+      "is-subscription",
       "is-favorite"
     );
 
@@ -1969,15 +2028,14 @@
       button.classList.remove("is-disabled-soft");
     }
 
-    const isFavorite = getIdList(STORAGE_KEYS.favoriteNovels).includes(novelId);
-
     if (isFavorite) {
       card.classList.add("is-favorite");
     }
 
-    const safeHistoryIndex = Math.min(available, countReadForNovel(novelId, readIds));
+    const safeHistoryIndex = Math.min(available, readCount);
 
-    const newCount = historyItem ? getNewChapterCount(novelId, historyItem.availableChapters) : 0;
+    const previousAvailable = Number(historyItem?.availableChapters || 0);
+    const newCount = previousAvailable > 0 ? Math.max(0, available - previousAvailable) : 0;
     card.dataset.newChaptersCount = String(newCount);
 
     let state = "start";
@@ -2115,21 +2173,43 @@
     return state;
   }
 
+  function libraryTagValues(value) {
+    return String(value || "").split(/[\n;,]+/).map(normalizeLibrarySearchText).filter(Boolean);
+  }
+
+  const LIBRARY_FORMAT_ALIASES = {
+    "слэш": ["слэш", "slash", "bl", "бл", "яой", "даньмей", "данмэй"],
+    "гет": ["гет", "het", "гетеро"],
+    "джен": ["джен", "gen", "нет любовной линии"],
+  };
+
+  function getLibrarySearchIndex(card) {
+    const cached = librarySearchIndex.get(card);
+    if (cached) return cached;
+    const tags = new Set(libraryTagValues(card.dataset.tags));
+    const formats = new Set([...tags, ...libraryTagValues(card.dataset.relation)]);
+    const source = [card.dataset.novelId, card.dataset.novelTitle, card.dataset.novelShort,
+      card.dataset.title, card.dataset.description, card.dataset.tags,
+      card.dataset.statusLabel, card.dataset.relation, card.dataset.originalTitle].join(" ");
+    let haystack = normalizeLibrarySearchText(source);
+    for (const [format, aliases] of Object.entries(LIBRARY_FORMAT_ALIASES)) {
+      if (aliases.some(alias => formats.has(alias))) {
+        formats.add(format);
+        haystack += " " + aliases.join(" ");
+      }
+    }
+    const wordsByLength = new Map();
+    new Set(haystack.split(" ").filter(Boolean)).forEach(word => {
+      if (!wordsByLength.has(word.length)) wordsByLength.set(word.length, []);
+      wordsByLength.get(word.length).push(word);
+    });
+    const index = { haystack, tags, formats, wordsByLength };
+    librarySearchIndex.set(card, index);
+    return index;
+  }
+
   function libraryCardHaystack(card) {
-    const source = [
-      card.dataset.novelId,
-      card.dataset.novelTitle,
-      card.dataset.novelShort,
-      card.dataset.title,
-      card.dataset.description,
-      card.dataset.tags,
-      card.dataset.statusLabel,
-      card.dataset.relation,
-    ].join(" ");
-    let normalized = normalizeLibrarySearchText(source);
-    if (/слэш/.test(normalized)) normalized += " bl бл яой даньмей";
-    if (/гет/.test(normalized)) normalized += " het gl гл";
-    return normalized;
+    return getLibrarySearchIndex(card).haystack;
   }
 
   function boundedLibraryDistance(left, right) {
@@ -2155,14 +2235,15 @@
   }
 
   function cardMatchesQuery(card, query) {
-    const normalizedQuery = normalizeLibrarySearchText(query);
-    if (!normalizedQuery) return true;
-    const haystack = libraryCardHaystack(card);
-    const words = haystack.split(" ").filter(Boolean);
-    return normalizedQuery.split(" ").filter(Boolean).every(function (token) {
-      if (haystack.includes(token)) return true;
-      if (token.length >= 3 && words.some(function (word) { return word.startsWith(token); })) return true;
-      if (token.length >= 5 && words.some(function (word) { return Math.abs(word.length - token.length) <= 1 && boundedLibraryDistance(word, token) <= 1; })) return true;
+    const tokens = Array.isArray(query) ? query : normalizeLibrarySearchText(query).split(" ").filter(Boolean);
+    if (!tokens.length) return true;
+    const index = getLibrarySearchIndex(card);
+    return tokens.every(function (token) {
+      if (index.haystack.includes(token)) return true;
+      if (token.length < 5) return false;
+      for (let length = token.length - 1; length <= token.length + 1; length++) {
+        if ((index.wordsByLength.get(length) || []).some(word => boundedLibraryDistance(word, token) <= 1)) return true;
+      }
       return false;
     });
   }
@@ -2185,30 +2266,48 @@
       const requiredRole = String(card.dataset.requiredRole || "guest").toLowerCase();
       return card.dataset.isGift === "true" || requiredRole === "traveler" || requiredRole === "keeper";
     }
-    return libraryCardHaystack(card).includes(normalizeLibrarySearchText(chip));
+    const index = getLibrarySearchIndex(card);
+    const normalized = normalizeLibrarySearchText(chip);
+    return libraryFilterGroup(chip) === "format"
+      ? index.formats.has(normalized)
+      : index.tags.has(normalized);
+  }
+
+  function compileLibraryFilter(filter) {
+    const grouped = Object.create(null);
+    (filter.chips || []).forEach(chip => {
+      const group = libraryFilterGroup(chip);
+      (grouped[group] || (grouped[group] = [])).push(chip);
+    });
+    return {grouped, tokens: normalizeLibrarySearchText(filter.query).split(" ").filter(Boolean)};
+  }
+
+  function evaluateLibraryFilter(card, compiled) {
+    const queryMatches = cardMatchesQuery(card, compiled.tokens);
+    const grouped = compiled.grouped;
+    const failedGroups = queryMatches ? Object.keys(grouped).filter(group =>
+      !grouped[group].some(chip => cardMatchesFilterChip(card, chip))) : [];
+    return {queryMatches, failedGroups};
+  }
+
+  function matchesLibraryFacet(match, group) {
+    return match.queryMatches && (match.failedGroups.length === 0 ||
+      (match.failedGroups.length === 1 && match.failedGroups[0] === group));
   }
 
   function cardMatchesFilter(card, filter, ignoredGroup = "") {
-    if (!cardMatchesQuery(card, filter.query)) return false;
-    const grouped = {};
-    (filter.chips || []).forEach(function (chip) {
-      const group = libraryFilterGroup(chip);
-      if (group === ignoredGroup) return;
-      if (!grouped[group]) grouped[group] = [];
-      grouped[group].push(chip);
-    });
-    return Object.keys(grouped).every(function (group) {
-      return grouped[group].some(function (chip) { return cardMatchesFilterChip(card, chip); });
-    });
+    return matchesLibraryFacet(evaluateLibraryFilter(card, compileLibraryFilter(filter)), ignoredGroup);
   }
 
-  function updateLibraryFilterFacetCounts(cards, filter) {
+  function updateLibraryFilterFacetCounts(cards, filter, matches) {
+    const selectedGroups = new Set(filter.chips.map(chip => libraryFilterGroup(chip)));
+    const candidates = new Map();
     document.querySelectorAll("[data-filter-chip]").forEach(function (button) {
       const chip = String(button.dataset.filterChip || "");
       const group = button.dataset.filterGroup || libraryFilterGroup(chip);
+      if (!candidates.has(group)) candidates.set(group, cards.filter(card => matchesLibraryFacet(matches.get(card), group)));
       let count = 0;
-      cards.forEach(function (card) {
-        if (!cardMatchesFilter(card, filter, group)) return;
+      candidates.get(group).forEach(function (card) {
         if (chip === "all" || cardMatchesFilterChip(card, chip)) count += 1;
       });
       let badge = button.querySelector("[data-filter-count]");
@@ -2217,9 +2316,9 @@
         badge.dataset.filterCount = "true";
         button.appendChild(badge);
       }
-      badge.textContent = String(count);
+      if (badge.textContent !== String(count)) badge.textContent = String(count);
       const selected = chip === "all"
-        ? !filter.chips.some(function (item) { return libraryFilterGroup(item) === group; })
+        ? !selectedGroups.has(group)
         : filter.chips.includes(chip);
       button.disabled = count === 0 && !selected;
       button.classList.toggle("is-unavailable", button.disabled);
@@ -2286,7 +2385,7 @@
     button.textContent = `Показать ${formatNovelCount(visibleCards.length)}`;
   }
 
-  function renderLibraryContinuePanel(history, cards) {
+  function renderLibraryContinuePanel(history, cards, readCounts) {
     const panel = document.getElementById("libraryContinuePanel");
     const list = document.getElementById("libraryContinueList");
     const clear = document.getElementById("libraryContinueClear");
@@ -2305,7 +2404,8 @@
       : [];
 
     const visibleItems = items.filter(function (item) {
-      return item && item.novelId && item.chapterId && cardsByNovel[String(item.novelId)];
+      const card = item && cardsByNovel[String(item.novelId)];
+      return card && item.chapterId && card.dataset.isHidden !== "true" && Number(card.dataset.availableChapters || 0) > 0;
     }).slice(0, 3);
 
     let continuePanelHidden = false;
@@ -2314,18 +2414,19 @@
     if (clear) clear.hidden = visibleItems.length === 0;
 
     if (!visibleItems.length) {
-      list.innerHTML = "";
+      if (list.dataset.renderedHistory !== undefined) list.innerHTML = "";
+      delete list.dataset.renderedHistory;
       return;
     }
 
-    list.innerHTML = visibleItems.map(function (item, index) {
+    const markup = visibleItems.map(function (item, index) {
       const card = cardsByNovel[String(item.novelId)];
       const cover = item.coverUrl || card.dataset.novelCover || "";
       const title = card.dataset.novelShort || item.novelShort || item.novelTitle || card.dataset.novelTitle || "Новелла";
       const chapterTitle = item.chapterTitle || "Последняя открытая глава";
-      const available = Number(item.availableChapters || card.dataset.availableChapters || 0);
+      const available = Number(card.dataset.availableChapters || 0);
       const chapterNumber = Number(item.chapterNumber || Number(item.chapterIndex || 0) + 1);
-      const bookPercent = Math.max(0, Math.min(100, Number(item.bookProgressPercent ?? (available > 0 ? Math.round((countReadForNovel(item.novelId, readJson(STORAGE_KEYS.readChapters, [])) / available) * 100) : 0))));
+      const bookPercent = Math.max(0, Math.min(100, Number(item.bookProgressPercent ?? (available > 0 ? Math.round(((readCounts.get(String(item.novelId)) || 0) / available) * 100) : 0))));
       const chapterPercent = Math.max(0, Math.min(100, Number(item.chapterProgressPercent || Math.round(Number(item.scrollPosition || 0) * 100))));
       const progressText = item.progressLabel || (available > 0 ? `Глава ${Math.min(chapterNumber, available)} из ${available}` : `Глава ${chapterNumber}`);
       const lastRead = formatRelativeTime(item.updatedAt);
@@ -2333,7 +2434,7 @@
       return `
         <a class="library-continue-card ${index === 0 ? "library-continue-card-primary" : ""}" href="${escapeHtml(href)}">
           <span class="library-continue-cover-wrap">
-            ${cover ? `<img src="${escapeHtml(cover)}" alt="" aria-hidden="true">` : `<span class="library-continue-cover-placeholder" aria-hidden="true">📖</span>`}
+            ${cover ? `<img src="${escapeHtml(cover)}" alt="" aria-hidden="true" loading="lazy" decoding="async">` : `<span class="library-continue-cover-placeholder" aria-hidden="true">📖</span>`}
           </span>
           <span class="library-continue-copy">
             <span class="library-continue-title-line">
@@ -2348,6 +2449,10 @@
         </a>
       `;
     }).join("");
+    if (list.dataset.renderedHistory !== markup) {
+      list.dataset.renderedHistory = markup;
+      list.innerHTML = markup;
+    }
 
     if (clear) {
       clear.onclick = function () {

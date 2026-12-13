@@ -216,7 +216,8 @@
                 data-novel-title="{{ novel.library_short_title }} {{ novel.library_secondary_title or '' }}"
                 data-novel-short="{{ novel.library_short_title or novel.display_title }}"
                 data-novel-cover="{{ novel.cover_url or '' }}"
-                data-title="{{ (novel.library_short_title ~ ' ' ~ novel.library_full_title)|lower }}"
+                data-title="{{ (novel.library_short_title ~ ' ' ~ novel.library_full_title ~ ' ' ~ (novel.library_english_title or ''))|lower }}"
+                data-original-title="{{ novel.title_original or '' }}"
                 data-description="{{ novel.description or '' }}"
                 data-tags="{{ novel.library_tags or '' }}"
                 data-sort-order="{{ novel.sort_order or novel.id }}"
@@ -242,7 +243,7 @@
                 aria-label="Открыть оглавление: {{ novel.library_short_title }}"
               >
                 {% if card_fox %}
-                  <img class="library-card-fox" src="{{ card_fox }}" alt="" aria-hidden="true" data-fox referrerpolicy="no-referrer">
+                  <img class="library-card-fox" loading="lazy" decoding="async" src="{{ card_fox }}" alt="" aria-hidden="true" data-fox referrerpolicy="no-referrer">
                 {% endif %}
 
                 <a class="library-book-cover-link" href="/novel/{{ novel.slug }}">

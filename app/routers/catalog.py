@@ -102,6 +102,7 @@ def _prepare_library_items(viewer: dict) -> list[dict]:
         novels,
         _library_access_chapters(novels),
         _viewer_with_fast_access_profile(viewer),
+        complete_chapter_snapshot=True,
     )
 
 
@@ -163,7 +164,7 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         fast_viewer["__fast_access_profile"] = page_profile
         raw_chapters = get_novel_chapters(str(raw_novel.get("novel_id") or raw_novel.get("id")))
         raw_chapters = apply_novel_status_access_boundaries(raw_chapters, raw_novel)
-        prepared_novels = prepare_library_novels_for_access([raw_novel], raw_chapters, fast_viewer)
+        prepared_novels = prepare_library_novels_for_access([raw_novel], raw_chapters, fast_viewer, complete_chapter_snapshot=True)
         novel_prepared = prepared_novels[0] if prepared_novels else prepare_novel_for_template(raw_novel)
         chapters, hidden_subscriber_count = build_chapter_display_list_for_access(raw_chapters, raw_novel, page_profile)
         subscription_gate = bool(
