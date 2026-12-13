@@ -9,6 +9,7 @@ from ..services.user_state import (
     ChapterNotFoundError,
     UserStateError,
     get_user_state_rows,
+    get_chapter_position,
     reset_user_progress,
     save_user_library,
     save_user_progress,
@@ -70,6 +71,13 @@ def create_user_router(require_app_access_viewer: Callable, public_viewer: Calla
         if current.get("admin_preview"):
             return admin_preview_state()
         return get_user_state_rows(user_id_from_viewer(current))
+
+    @router.get("/chapter-position")
+    def chapter_position(request: Request, novel_id: int, chapter_id: str):
+        current = viewer(request)
+        if current.get("admin_preview"):
+            return {"position": None, "read_only": True}
+        return run_user_write(get_chapter_position, user_id_from_viewer(current), novel_id, chapter_id)
 
     @router.get("/history")
     def history(request: Request):

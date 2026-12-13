@@ -71,3 +71,56 @@ def test_history_book_progress_counts_only_completed_chapters():
     }], [])
     assert result["history"][0]["book_progress_percent"] == 20
     assert result["history"][0]["chapter_progress_percent"] == 50
+
+
+def test_chapter_position_reads_only_own_exact_chapter(monkeypatch):
+    from app.services import user_state
+    calls = []
+    def select(table, **kwargs):
+        calls.append((table, kwargs))
+        return [{"novel_id": 2, "chapter_id": "2-4-1", "progress_percent": .42, "scroll_position": 800, "completed": False, "last_read_at": "2026-01-01T10:00:00Z"}]
+    monkeypatch.setattr(user_state, "db_select", select)
+    result = user_state.get_chapter_position(42, 2, "2-4-1")
+    assert result["position"]["scroll_position"] == .42
+    assert result["position"]["scroll_position_px"] == 800
+    assert len(calls) == 1
+    assert calls[0][0] == "user_chapter_progress"
+    assert calls[0][1]["filters"] == {"telegram_user_id": "eq.42", "novel_id": "eq.2", "chapter_id": "eq.2-4-1"}
+    assert calls[0][1]["limit"] == 1
+
+
+def test_chapter_position_rejects_mismatched_novel_and_chapter(monkeypatch):
+    from app.services import user_state
+    monkeypatch.setattr(user_state, "db_select", lambda *_a, **_kw: pytest.fail("invalid chapter must not hit database"))
+    with pytest.raises(user_state.UserStateError):
+        user_state.get_chapter_position(42, 2, "3-1")
+
+
+def test_chapter_position_requires_base_app_access(monkeypatch):
+    from app.application import app
+    from fastapi.testclient import TestClient
+    from app.routers import user as router
+    monkeypatch.setattr(router, "get_chapter_position", lambda *_: pytest.fail("unauthorized progress lookup"))
+    response = TestClient(app, base_url="https://testserver").get("/api/user/chapter-position?novel_id=2&chapter_id=2-1")
+    assert response.status_code in {401, 403}
+
+
+def test_full_state_skips_redundant_chapter_lookup_for_known_novel_ids(monkeypatch):
+    from app.services import user_state
+    calls = []
+    def select(table, **kwargs):
+        calls.append((table, kwargs.get("filters", {})))
+        if table == "user_novel_state":
+            return [{"novel_id": 2, "last_chapter_id": "2-1"}]
+        if table == "user_chapter_progress":
+            return [{"novel_id": 2, "chapter_id": "2-1", "progress_percent": .5}]
+        if table == "novels":
+            return [{"novel_id": 2, "translated_chapters": 1}]
+        if table == "chapters":
+            return [{"novel_id": 2, "chapter_id": "2-1", "chapter_no": 1}]
+        return []
+    monkeypatch.setattr(user_state, "db_select", select)
+    result = user_state.get_user_state_rows(42)
+    assert result["history"][0]["chapter_id"] == "2-1"
+    assert result["history"][0]["scroll_position"] == .5
+    assert len([filters for table, filters in calls if table == "chapters"]) == 1

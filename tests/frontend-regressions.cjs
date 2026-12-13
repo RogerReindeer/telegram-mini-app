@@ -163,3 +163,99 @@ test('missing Telegram launch data does not display the subscription card', asyn
   await h.api.checkGateAccess();
   assert.equal(h.state(), 'error');
 });
+
+test('chapter position is isolated per account and validates book/chapter identity', () => {
+  const { api, context } = harness('settings.js', 'normalizeChapterPosition, storeChapterPosition, cachedChapterPosition');
+  const storage = new Map();
+  context.localStorage = {getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key,value)};
+  context.window.ZEFIRKI_VIEWER = {authenticated:true,user_id:10};
+  const item = {novelId:'2',chapterId:'2-5-1', scrollPosition:.42, scrollPositionPx:801, updatedAt:123};
+  api.storeChapterPosition(item);
+  assert.equal(api.cachedChapterPosition('2','2-5-1').scrollPosition, .42);
+  assert.equal(api.cachedChapterPosition('3','2-5-1'), null);
+  context.window.ZEFIRKI_VIEWER.user_id = 20;
+  assert.equal(api.cachedChapterPosition('2','2-5-1'), null);
+});
+
+test('direct chapter load uses a single chapter position request, not the full library state', async () => {
+  const {api, context} = harness('settings.js', 'loadChapterPosition, cachedChapterPosition');
+  const storage = new Map();
+  context.localStorage = {getItem: key => storage.get(key) || null, setItem: (key,value) => storage.set(key,value)};
+  context.window.ZEFIRKI_VIEWER = {authenticated:true,user_id:10};
+  const requests = [];
+  context.fetch = async (url) => {
+    requests.push(url);
+    return {ok:true,json:async()=>({position:{novel_id:2,chapter_id:'2-5-1',scroll_position:.31,scroll_position_px:200,updated_at:'2026-01-01T00:00:00Z'}})};
+  };
+  await api.loadChapterPosition({dataset:{novelId:'2',chapterId:'2-5-1'}});
+  assert.deepEqual(requests,['/api/user/chapter-position?novel_id=2&chapter_id=2-5-1']);
+  assert.equal(api.cachedChapterPosition('2','2-5-1').scrollPosition,.31);
+});
+
+test('user scroll during hydration prevents a late server response overwriting position', async () => {
+  const {api, context} = harness('settings.js', 'loadChapterPosition, storeChapterPosition, cachedChapterPosition');
+  const storage = new Map();
+  context.localStorage = {getItem: key => storage.get(key) || null, setItem: (key,value) => storage.set(key,value)};
+  context.window.ZEFIRKI_VIEWER = {authenticated:true,user_id:10};
+  let resolve;
+  context.fetch = () => new Promise(done => { resolve = done; });
+  const pending = api.loadChapterPosition({dataset:{novelId:'2',chapterId:'2-5'}});
+  context.window.ZEFIRKI_READER_INTERACTED = true;
+  api.storeChapterPosition({novelId:'2',chapterId:'2-5',scrollPosition:.4,updatedAt:123});
+  resolve({ok:true,json:async()=>({position:null})});
+  await pending;
+  assert.equal(api.cachedChapterPosition('2','2-5').scrollPosition,.4);
+});
+
+test('completed chapter remains completed when a later progress event moves backwards', () => {
+  const { api } = harness('settings.js','buildProgressPayload');
+  const payload = api.buildProgressPayload({novelId:'2',chapterId:'2-1',scrollPosition:.2},['2-1']);
+  assert.equal(payload.completed,true);
+});
+
+test('route feedback waits for slow navigation and explicit swipes remain the only automatic chapter transition', () => {
+  const source = fs.readFileSync(path.join(__dirname,'../static/reader-experience.js'),'utf8');
+  assert.match(source,/setTimeout\(\(\) => showNavigationLoader\(text\), 180\)/);
+  assert.match(source,/if \(!event.defaultPrevented\) scheduleLoader/);
+  const init = source.slice(source.indexOf('function initV134()'), source.indexOf('/* === v135'));
+  assert.doesNotMatch(init,/initChapterInfiniteScroll\(\)/);
+});
+
+test('reader batches unchanged scroll samples and immediately syncs the 90% completion boundary', () => {
+  const full = fs.readFileSync(path.join(__dirname,'../static/reader-experience.js'),'utf8');
+  let source = full.slice(full.indexOf('/* === v135'),full.indexOf('/* v141 —'));
+  const storage = new Map(), writes = [], network = [];
+  let top = -200;
+  const page = {dataset:{novelId:'2',chapterId:'2-5',chapterIndex:'4',availableChapters:'10'}};
+  const element = {dataset:page.dataset,offsetHeight:1500,getBoundingClientRect:()=>({top,bottom:top+1500})};
+  const doc = {
+    readyState:'loading', addEventListener(){}, dispatchEvent(){},
+    body:{classList:{contains:()=>false}},
+    querySelector:selector => selector === '[data-chapter-page]' ? page : null
+  };
+  const ctx = {
+    document:doc,console,
+    CustomEvent: class {constructor(type,options){this.type=type;this.detail=options.detail}},
+    window:{
+      innerHeight:500,scrollY:200,ZEFIRKI_STATE_HYDRATED:true,
+      ZEFIRKI_VIEWER:{user_id:42}, ZEFIRKI_SAVE_PROGRESS:item=>{network.push(item);return Promise.resolve()},
+      ZEFIRKI_STORE_CHAPTER_POSITION:item=>writes.push(item),
+      localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
+      setTimeout:()=>1,clearTimeout(){}
+    }
+  };
+  const end=source.lastIndexOf('})();');
+  source=source.slice(0,end)+'globalThis.api={saveVisibleProgress,flushPendingProgress,progressSampleChanged};\n'+source.slice(end);
+  vm.runInNewContext(source,ctx);
+  ctx.api.saveVisibleProgress(element);
+  ctx.api.saveVisibleProgress(element);
+  assert.equal(writes.length,1);
+  assert.equal(network.length,0);
+  top=-901;
+  ctx.api.saveVisibleProgress(element);
+  assert.equal(writes.length,2);
+  assert.equal(network.length,1);
+  assert.ok(network[0].scrollPosition >= .9);
+  ctx.api.saveVisibleProgress(element,{sync:true});
+  assert.equal(network.length,1);
+});

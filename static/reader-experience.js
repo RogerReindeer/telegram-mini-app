@@ -359,6 +359,11 @@
     document.documentElement.style.overscrollBehaviorY = 'none';
     document.body.style.overscrollBehaviorY = 'none';
     surface.style.setProperty('--chapter-swipe-y', '0px');
+    window.addEventListener("pageshow", function () {
+      document.body.classList.remove("gesture-navigation-active", "chapter-swipe-committing", "chapter-swipe-dragging", "chapter-swipe-resetting");
+      surface.style.setProperty("--chapter-swipe-y", "0px");
+      document.querySelector("[data-chapter-swipe-hint]")?.classList.remove("is-visible", "is-ready", "is-committing");
+    });
 
     let hint = document.querySelector('[data-chapter-swipe-hint]');
     if (!hint) {
@@ -455,6 +460,7 @@
 
     function commit(target, deltaY) {
       if (!target || !target.path) return reset(true);
+      if (document.body.classList.contains('gesture-navigation-active')) return;
       haptic('commit');
       try {
         document.dispatchEvent(new CustomEvent('zefirki:chapter-swipe-navigate', {
@@ -468,9 +474,9 @@
         const state = hint.querySelector('[data-chapter-swipe-state]');
         if (state) state.textContent = 'Открываю главу…';
       }
-      const offscreen = (deltaY > 0 ? 1 : -1) * (window.innerHeight + 100);
+      const offscreen = (deltaY > 0 ? 1 : -1) * Math.min(120, window.innerHeight * 0.16);
       surface.style.setProperty('--chapter-swipe-y', `${offscreen}px`);
-      window.setTimeout(function () { window.location.assign(target.path); }, 190);
+      window.setTimeout(function () { window.location.assign(target.path); }, 120);
     }
 
     let startX = 0;
@@ -671,9 +677,23 @@
 
   function initRouteLoadingIndicators() {
     ensureNavigationLoader();
+    let loaderTimer = null;
+    let watchdog = null;
+    function clearLoader() {
+      window.clearTimeout(loaderTimer);
+      window.clearTimeout(watchdog);
+      const overlay = document.querySelector("[data-app-route-loading]");
+      if (overlay) overlay.hidden = true;
+      document.body.classList.remove("app-is-loading-route");
+    }
+    function scheduleLoader(text) {
+      clearLoader();
+      loaderTimer = window.setTimeout(() => showNavigationLoader(text), 180);
+      watchdog = window.setTimeout(clearLoader, 15000);
+    }
     document.addEventListener("click", function (event) {
-      const link = event.target.closest('a[href]');
-      if (!link) return;
+      const link = event.target.closest?.('a[href]');
+      if (!link || event.button > 0) return;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (link.target && link.target !== "_self") return;
       if (link.hasAttribute("download")) return;
@@ -681,17 +701,15 @@
       if (!href || href.startsWith("#") || href.startsWith("javascript:")) return;
       let url;
       try { url = new URL(href, window.location.href); }
-      catch (error) { return; }
+      catch (_) { return; }
       if (url.origin !== window.location.origin) return;
       if (url.pathname === window.location.pathname && url.hash) return;
       const text = /\/chapter\//.test(url.pathname) ? "Открываю главу…" : /\/novel\//.test(url.pathname) ? "Открываю оглавление…" : "Загружается…";
-      showNavigationLoader(text);
-    }, true);
-    window.addEventListener("pageshow", function () {
-      const overlay = document.querySelector("[data-app-route-loading]");
-      if (overlay) overlay.hidden = true;
-      document.body.classList.remove("app-is-loading-route");
+      // Delay for fast routes and check cancellation after delegated click handlers.
+      window.setTimeout(() => { if (!event.defaultPrevented) scheduleLoader(text); }, 0);
     });
+    window.addEventListener("pageshow", clearLoader);
+    window.addEventListener("pagehide", clearLoader);
   }
 
   function getNovelMeta(novelId) {
@@ -717,6 +735,8 @@
     return clamp((window.scrollY - top) / height, 0, 1);
   }
 
+  window.ZEFIRKI_SECTION_PROGRESS = sectionProgress;
+
   function buildHistoryItemFromElement(element) {
     const page = document.querySelector("[data-chapter-page]");
     if (!page || !element) return null;
@@ -733,7 +753,7 @@
       novelSlug: element.dataset.novelSlug || page.dataset.novelSlug || meta.novelSlug || "",
       novelTitle: element.dataset.novelShortTitle || page.dataset.novelShortTitle || element.dataset.novelTitle || page.dataset.novelTitle || meta.novelShort || meta.novelTitle || "",
       novelShort: element.dataset.novelShortTitle || page.dataset.novelShortTitle || meta.novelShort || "",
-      coverUrl: meta.coverUrl || "",
+      coverUrl: meta.coverUrl || page.dataset.novelCoverUrl || "",
       chapterId: String(chapterId),
       chapterTitle: title,
       chapterIndex: chapterIndex,
@@ -749,6 +769,24 @@
 
   let lastSavedChapterKey = "";
   let serverTimer = null;
+  const lastSamples = new Map();
+  const pendingSamples = new Map();
+
+  function progressSampleChanged(previous, next) {
+    if (!previous) return true;
+    return Math.abs(Number(previous.scrollPositionPx || 0) - Number(next.scrollPositionPx || 0)) >= 8
+      || Math.abs(Number(previous.scrollPosition || 0) - Number(next.scrollPosition || 0)) >= 0.005
+      || (previous.scrollPosition >= 0.9) !== (next.scrollPosition >= 0.9);
+  }
+
+  function flushPendingProgress() {
+    if (serverTimer !== null) window.clearTimeout(serverTimer);
+    serverTimer = null;
+    for (const [key, item] of pendingSamples) {
+      putProgressToServer(item, readJson(READ_KEY, []));
+      pendingSamples.delete(key);
+    }
+  }
 
   function putProgressToServer(item, readIds) {
     if (!item || !item.novelId || !item.chapterId) return;
@@ -795,31 +833,40 @@
     else next.removeAttribute('href');
   }
 
-  function saveVisibleProgress(element, options) {
+  function saveVisibleProgress(element, options = {}) {
     updateFloatingChapterNavigation(element);
-    if (!window.ZEFIRKI_STATE_HYDRATED) return;
+    if (!window.ZEFIRKI_STATE_HYDRATED && !window.ZEFIRKI_READER_INTERACTED) return;
+    if (!options.sync && document.body.classList.contains("gesture-navigation-active")) return;
     if (document.querySelector("[data-chapter-load-error]") && document.querySelector("[data-chapter-cached-note]")?.hidden !== false) return;
     const item = buildHistoryItemFromElement(element);
     if (!item) return;
-    document.dispatchEvent(new CustomEvent("zefirki:analytics-progress", { detail: item }));
-    const readIds = item.scrollPosition >= 0.9 ? saveReadChapterId(item.chapterId) : readJson(READ_KEY, []);
-    const history = Array.isArray(readJson(HISTORY_KEY, [])) ? readJson(HISTORY_KEY, []) : [];
-    const next = history.filter(function (entry) { return String(entry.novelId) !== String(item.novelId); }).concat(item).slice(-50);
-    writeJson(HISTORY_KEY, next);
+    if (options.completed) item.scrollPosition = 1;
     const key = `${item.novelId}:${item.chapterId}`;
-    if (key !== lastSavedChapterKey) {
+    const previous = lastSamples.get(key);
+    if (!progressSampleChanged(previous, item)) {
+      if (options.sync) flushPendingProgress();
+      return;
+    }
+    lastSamples.set(key, item);
+    document.dispatchEvent(new CustomEvent("zefirki:analytics-progress", { detail: item }));
+    if (item.scrollPosition >= 0.9) saveReadChapterId(item.chapterId);
+    if (window.ZEFIRKI_STORE_CHAPTER_POSITION) window.ZEFIRKI_STORE_CHAPTER_POSITION(item);
+    const history = readJson(HISTORY_KEY, []);
+    const next = (Array.isArray(history) ? history : []).filter(entry => String(entry.novelId) !== String(item.novelId)).concat(item).slice(-50);
+    writeJson(HISTORY_KEY, next);
+    const changedChapter = key !== lastSavedChapterKey;
+    const hadPreviousChapter = Boolean(lastSavedChapterKey);
+    if (changedChapter) {
       lastSavedChapterKey = key;
       document.dispatchEvent(new CustomEvent("zefirki:reading-progress-visible", { detail: item }));
     }
-    if (options && options.sync) {
-      putProgressToServer(item, readIds);
-    } else if (!serverTimer) {
-      serverTimer = window.setTimeout(function () {
-        serverTimer = null;
-        const current = getCurrentVisibleChapterElement();
-        const currentItem = buildHistoryItemFromElement(current);
-        if (currentItem) putProgressToServer(currentItem, currentItem.scrollPosition >= 0.9 ? saveReadChapterId(currentItem.chapterId) : readJson(READ_KEY, []));
-      }, 5000);
+    pendingSamples.set(key, item);
+    // Save completion and a chapter transition immediately. Otherwise batch
+    // real scroll changes; closing or backgrounding the app flushes the queue.
+    if (options.sync || (item.scrollPosition >= 0.9 && (!previous || previous.scrollPosition < 0.9)) || (changedChapter && hadPreviousChapter)) {
+      flushPendingProgress();
+    } else if (serverTimer === null) {
+      serverTimer = window.setTimeout(flushPendingProgress, 5000);
     }
   }
 
@@ -892,9 +939,23 @@
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
-    window.addEventListener("pagehide", function () {
+    const flushCurrent = function (completed = false) {
+      // The outgoing surface is translated during a committed gesture.
+      // Its temporary geometry must not replace the real reading position.
+      if (document.body.classList.contains("gesture-navigation-active")) {
+        flushPendingProgress();
+        return;
+      }
       const current = getCurrentVisibleChapterElement();
-      if (current) saveVisibleProgress(current, { sync: true });
+      if (current) saveVisibleProgress(current, { sync: true, completed });
+      flushPendingProgress();
+    };
+    window.addEventListener("pagehide", () => flushCurrent());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) flushCurrent(); });
+    document.addEventListener("zefirki:reader-before-navigation", () => flushCurrent());
+    document.addEventListener("zefirki:chapter-swipe-navigate", event => {
+      const atBottom = document.documentElement.scrollHeight - window.scrollY - window.innerHeight <= 18;
+      flushCurrent(event.detail?.direction === "next" && atBottom);
     });
     document.addEventListener("zefirki:chapter-appended", function (event) {
       const element = event.detail && event.detail.element;
@@ -1330,7 +1391,8 @@
   }
 
   function navigateWithGesture(path, surface, hint, direction) {
-    if (!path) return;
+    if (!path || document.body.classList.contains("gesture-navigation-active")) return;
+    document.dispatchEvent(new CustomEvent("zefirki:reader-before-navigation"));
     pageGestureHaptic("commit");
     document.body.classList.remove("page-swipe-dragging", "page-swipe-resetting");
     document.body.classList.add("gesture-navigation-active", "page-swipe-committing");
@@ -1340,10 +1402,10 @@
       if (state) state.textContent = "Переходим…";
     }
     if (surface) {
-      const offscreen = (direction > 0 ? 1 : -1) * (window.innerWidth + 80);
+      const offscreen = (direction > 0 ? 1 : -1) * Math.min(110, window.innerWidth * 0.22);
       surface.style.setProperty("--page-swipe-x", `${offscreen}px`);
     }
-    window.setTimeout(function () { window.location.assign(path); }, 185);
+    window.setTimeout(function () { window.location.assign(path); }, 120);
   }
 
   function initHorizontalPageGestures() {
@@ -1354,6 +1416,11 @@
     const surface = chapterPage || novelPage;
     const hint = ensurePageSwipeHint();
     surface.classList.add("page-swipe-surface");
+    window.addEventListener("pageshow", function () {
+      document.body.classList.remove("gesture-navigation-active", "page-swipe-committing", "page-swipe-dragging", "page-swipe-resetting");
+      surface.style.setProperty("--page-swipe-x", "0px");
+      hint.classList.remove("is-visible", "is-ready", "is-committing");
+    });
     showPageSwipeCoach(chapterPage, novelPage);
 
     let startX = 0;

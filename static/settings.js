@@ -2,6 +2,7 @@
   const STORAGE_KEYS = {
     settings: "zefirki_reader_settings",
     readingHistory: "zefirki_reading_history",
+    chapterPositions: "zefirki_chapter_positions",
     novelMeta: "zefirki_novel_meta",
     readChapters: "zefirki_read_chapters",
     spoilerConfirmed: "zefirki_spoiler_confirmed",
@@ -16,7 +17,7 @@
     globalSettingsOpenTab: "zefirki_global_settings_tab",
   };
 
-  const userKeys = new Set([STORAGE_KEYS.readingHistory, STORAGE_KEYS.novelMeta, STORAGE_KEYS.readChapters,
+  const userKeys = new Set([STORAGE_KEYS.readingHistory, STORAGE_KEYS.chapterPositions, STORAGE_KEYS.novelMeta, STORAGE_KEYS.readChapters,
     STORAGE_KEYS.hiddenNovels, STORAGE_KEYS.favoriteNovels, STORAGE_KEYS.completedNovels,
     STORAGE_KEYS.syncQueue, STORAGE_KEYS.syncStatus, STORAGE_KEYS.chapterCache]);
   window.ZEFIRKI_USER_STORAGE_KEY = function (key) {
@@ -75,7 +76,17 @@
     startBackgroundAuth();
     stateHydrating = true;
     window.ZEFIRKI_STATE_HYDRATED = false;
-    const hydration = loadServerUserState();
+    const chapterPage = document.querySelector("[data-chapter-page]");
+    if (chapterPage && chapterPage.dataset.isLocked !== "true") {
+      const noteInteraction = () => { window.ZEFIRKI_READER_INTERACTED = true; };
+      ["wheel", "touchmove", "pointerdown"].forEach(event => window.addEventListener(event, noteInteraction, { passive: true }));
+      window.addEventListener("keydown", event => {
+        if (["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(event.key)) noteInteraction();
+      });
+    }
+    const hydration = chapterPage
+      ? (chapterPage.dataset.isLocked === "true" ? Promise.resolve() : loadChapterPosition(chapterPage))
+      : loadServerUserState();
 
     // Каждый модуль запускается независимо: ошибка в библиотеке не должна
     // скрывать оглавление, главы или настройки на других экранах.
@@ -111,7 +122,6 @@
     });
     hydration.finally(function () {
       stateHydrating = false;
-      window.ZEFIRKI_STATE_HYDRATED = true;
       flushSyncQueue();
       // Only bind progress after the server/local merge; do not overwrite a saved position on page open.
       try { initChapterProgress(); } catch (error) { console.error(error); }
@@ -119,7 +129,10 @@
       initNovelReadButton();
       initNovelReadingProgress();
       initReadChapterMarks();
-      requestAnimationFrame(() => document.dispatchEvent(new CustomEvent("zefirki:state-hydrated")));
+      requestAnimationFrame(() => {
+        window.ZEFIRKI_STATE_HYDRATED = true;
+        document.dispatchEvent(new CustomEvent("zefirki:state-hydrated"));
+      });
     });
   });
 
@@ -732,6 +745,64 @@
     window.setInterval(flushSyncQueue, 15000);
   }
 
+  function normalizeChapterPosition(row, novelId, chapterId) {
+    if (!row || String(row.novel_id ?? row.novelId) !== String(novelId)
+        || String(row.chapter_id ?? row.chapterId) !== String(chapterId)) return null;
+    const updatedAt = typeof row.updatedAt === "number" ? row.updatedAt : Date.parse(row.updated_at || row.observed_at || "");
+    return {
+      novelId: String(novelId), chapterId: String(chapterId),
+      scrollPosition: Math.max(0, Math.min(1, Number(row.scroll_position ?? row.scrollPosition) || 0)),
+      scrollPositionPx: Math.max(0, Math.round(Number(row.scroll_position_px ?? row.scrollPositionPx) || 0)),
+      completed: Boolean(row.completed), updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
+    };
+  }
+
+  function storeChapterPosition(item, authoritative = false) {
+    const position = normalizeChapterPosition(item, item.novelId, item.chapterId);
+    if (!position) return;
+    const positions = readJson(STORAGE_KEYS.chapterPositions, {});
+    positions[position.chapterId] = { ...position, completed: position.completed || position.scrollPosition >= 0.9 || (!authoritative && Boolean(positions[position.chapterId]?.completed)) };
+    const recent = Object.values(positions).sort((a,b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 300);
+    writeJson(STORAGE_KEYS.chapterPositions, Object.fromEntries(recent.map(row => [row.chapterId, row])));
+  }
+
+  function cachedChapterPosition(novelId, chapterId) {
+    const position = normalizeChapterPosition(readJson(STORAGE_KEYS.chapterPositions, {})[chapterId], novelId, chapterId);
+    const history = readJson(STORAGE_KEYS.readingHistory, []).find(row => String(row.novelId) === String(novelId) && String(row.chapterId) === String(chapterId));
+    return position || normalizeChapterPosition(history, novelId, chapterId);
+  }
+  window.ZEFIRKI_STORE_CHAPTER_POSITION = storeChapterPosition;
+
+  async function loadChapterPosition(page) {
+    if (!isAuthenticatedViewer()) return;
+    const novelId = String(page.dataset.novelId || "");
+    const chapterId = String(page.dataset.chapterId || "");
+    if (!novelId || !chapterId) return;
+    try {
+      const data = await apiRequest(`/api/user/chapter-position?novel_id=${encodeURIComponent(novelId)}&chapter_id=${encodeURIComponent(chapterId)}`, { timeoutMs: 3500 });
+      const pending = readSyncQueue();
+      // Pending local changes and explicit resets always win over an older server response.
+      if (window.ZEFIRKI_READER_INTERACTED || pending.some(t => String(t.novel_id) === novelId && (t.type === "reset-progress" || (t.type === "progress" && String(t.chapter_id) === chapterId)))) return;
+      const position = normalizeChapterPosition(data.position, novelId, chapterId);
+      const local = cachedChapterPosition(novelId, chapterId);
+      if (position && (!local || position.updatedAt >= local.updatedAt)) {
+        storeChapterPosition(position, true);
+        if (position.completed || position.scrollPosition >= 0.9) saveReadChapter(chapterId);
+        else writeJson(STORAGE_KEYS.readChapters, readJson(STORAGE_KEYS.readChapters, []).filter(id => String(id) !== chapterId));
+      } else if (data.position === null) {
+        // A server-side reset on another device must clear an old local position.
+        const positions = readJson(STORAGE_KEYS.chapterPositions, {});
+        delete positions[chapterId];
+        writeJson(STORAGE_KEYS.chapterPositions, positions);
+        const history = readJson(STORAGE_KEYS.readingHistory, []);
+        writeJson(STORAGE_KEYS.readingHistory, history.filter(row => !(String(row.novelId) === novelId && String(row.chapterId) === chapterId)));
+        writeJson(STORAGE_KEYS.readChapters, readJson(STORAGE_KEYS.readChapters, []).filter(id => String(id) !== chapterId));
+      }
+    } catch (error) {
+      console.debug("Позиция временно недоступна, используется локальная копия", error);
+    }
+  }
+
   async function loadServerUserState() {
     if (!isAuthenticatedViewer()) return;
     try {
@@ -799,7 +870,7 @@
       available_chapters: Number(item.availableChapters || 0),
       scroll_position: Number(item.scrollPosition || 0),
       scroll_position_px: Math.max(0, Math.round(Number(item.scrollPositionPx || 0))),
-      completed: Number(item.scrollPosition || 0) >= 0.9,
+      completed: Number(item.scrollPosition || 0) >= 0.9 || (Array.isArray(readIds) && readIds.map(String).includes(String(item.chapterId))),
       observed_at: new Date(Number(item.updatedAt) || Date.now()).toISOString(),
       read_chapter_ids: Array.isArray(readIds) ? readIds.slice(-3000) : [],
     };
@@ -1695,6 +1766,10 @@
   }
 
   function removeReadingHistoryForNovel(novelId) {
+    const positions = readJson(STORAGE_KEYS.chapterPositions, {});
+    Object.keys(positions).forEach(id => { if (String(positions[id].novelId) === String(novelId)) delete positions[id]; });
+    writeJson(STORAGE_KEYS.chapterPositions, positions);
+    writeJson(STORAGE_KEYS.readChapters, readJson(STORAGE_KEYS.readChapters, []).filter(id => !String(id).startsWith(String(novelId) + "-")));
     const history = readJson(STORAGE_KEYS.readingHistory, []);
 
     if (!Array.isArray(history)) {
@@ -2427,9 +2502,7 @@
     if (!novelId || !chapterId) return;
     const meta = readJson(STORAGE_KEYS.novelMeta, {});
     const novelMeta = meta[novelId] || {};
-    const existing = readJson(STORAGE_KEYS.readingHistory, []).find(function (entry) {
-      return String(entry.novelId) === String(novelId) && String(entry.chapterId) === String(chapterId);
-    });
+    const existing = cachedChapterPosition(novelId, chapterId);
 
     const makeItem = function () {
       const doc = document.documentElement;
@@ -2467,8 +2540,9 @@
       };
     };
 
-    if (existing && Number(existing.scrollPosition) > 0) {
+    if (existing && Number(existing.scrollPosition) > 0 && !window.ZEFIRKI_READER_INTERACTED) {
       requestAnimationFrame(function () {
+        if (window.ZEFIRKI_READER_INTERACTED) return;
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const root = document.querySelector("[data-current-chapter-progress-root]");
         const top = root ? window.scrollY + root.getBoundingClientRect().top + Math.max(0, root.offsetHeight - window.innerHeight) * Number(existing.scrollPosition) : maxScroll * Number(existing.scrollPosition);
@@ -2507,7 +2581,9 @@
     const update = function () {
       const doc = document.documentElement;
       const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const percent = clampNumber((window.scrollY / maxScroll) * 100, 0, 100);
+      const root = document.querySelector("[data-current-chapter-progress-root]") || document.querySelector(".chapter-content-shell");
+      const progress = root && window.ZEFIRKI_SECTION_PROGRESS ? window.ZEFIRKI_SECTION_PROGRESS(root) : window.scrollY / maxScroll;
+      const percent = clampNumber(progress * 100, 0, 100);
       bar.style.width = `${percent}%`;
       ticking = false;
     };
@@ -2939,6 +3015,7 @@
   }
 
   function saveReadingHistoryItem(item, options = {}) {
+    storeChapterPosition(item);
     if (Number(item.scrollPosition || 0) >= 0.9) saveReadChapter(item.chapterId);
     const history = readJson(STORAGE_KEYS.readingHistory, []);
     const nextHistory = history.filter((entry) => String(entry.novelId) !== String(item.novelId)).concat(item).slice(-50);

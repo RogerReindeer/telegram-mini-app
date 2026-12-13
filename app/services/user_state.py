@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..database import SupabaseError, db_select, db_upsert, supabase_request
-from ..utils import clean_value, to_float, to_int, utc_now
+from ..utils import clean_value, parse_chapter_id, to_float, to_int, utc_now
 from .media import preferred_browser_image_url
 
 
@@ -111,6 +111,36 @@ def normalize_history_payload(progress_payload: list[dict[str, Any]], library_pa
     }
 
 
+def get_chapter_position(telegram_user_id: int, novel_id: int, chapter_id: str) -> dict[str, Any]:
+    """A single indexed own-progress lookup instead of the full library history."""
+    parsed = parse_chapter_id(chapter_id)
+    if not parsed or parsed["novel_id"] != novel_id:
+        raise UserStateError("Глава не соответствует новелле")
+    if len(chapter_id) > 80:
+        raise UserStateError("Некорректный идентификатор главы")
+    rows = db_select(
+        "user_chapter_progress",
+        select="novel_id,chapter_id,progress_percent,scroll_position,completed,last_read_at",
+        filters={
+            "telegram_user_id": f"eq.{telegram_user_id}",
+            "novel_id": f"eq.{novel_id}",
+            "chapter_id": f"eq.{chapter_id}",
+        },
+        limit=1,
+    )
+    if not rows:
+        return {"position": None}
+    row = rows[0]
+    return {"position": {
+        "novel_id": novel_id,
+        "chapter_id": chapter_id,
+        "scroll_position": max(0.0, min(1.0, to_float(row.get("progress_percent"), 0.0))),
+        "scroll_position_px": max(0, to_int(row.get("scroll_position"), 0)),
+        "completed": bool(row.get("completed")),
+        "updated_at": clean_value(row.get("last_read_at")),
+    }}
+
+
 def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
     state_rows = db_select(
         "user_novel_state",
@@ -132,7 +162,7 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
     progress_chapter_ids = [
         clean_value(row.get("chapter_id"))
         for row in chapter_progress_rows
-        if clean_value(row.get("chapter_id"))
+        if clean_value(row.get("chapter_id")) and to_int(row.get("novel_id"), 0) <= 0
     ]
 
     progress_chapters: list[dict] = []
