@@ -242,3 +242,32 @@ def test_guest_sees_no_content_source_when_nothing_is_scheduled_or_linked():
     decision = _decide_chapter_access_raw(chapter, make_novel(), make_profile(role="guest"))
     assert decision.status == "no_content_source"
     assert not decision.allowed
+
+
+def test_subscription_lookup_outage_is_not_a_confirmed_denial(monkeypatch):
+    from app.services import auth
+    from fastapi import HTTPException
+    import pytest
+    monkeypatch.setattr(auth, "supabase_ready", lambda: True)
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("database temporarily unavailable")
+    monkeypatch.setattr(auth, "db_select", unavailable)
+    with pytest.raises(HTTPException) as exc:
+        auth.get_active_external_subscriptions(42)
+    assert exc.value.status_code == 503
+
+
+def test_unverified_reader_sees_only_initial_loading_gate(monkeypatch):
+    from app.application import app
+    from app.routers import catalog
+    from fastapi.testclient import TestClient
+    from bs4 import BeautifulSoup
+    import pytest
+    monkeypatch.setattr(catalog, "get_fox", lambda: {})
+    monkeypatch.setattr(catalog, "get_chapter_by_id", lambda *_: pytest.fail("protected content lookup before auth"))
+    response = TestClient(app, base_url="https://testserver").get("/chapter/1-1")
+    assert response.status_code == 200
+    soup = BeautifulSoup(response.text, "html.parser")
+    assert not soup.select_one('[data-gate-view="loading"]').has_attr("hidden")
+    assert soup.select_one('[data-gate-view="denied"]').has_attr("hidden")
+    assert soup.select_one('[data-gate-view="error"]').has_attr("hidden")

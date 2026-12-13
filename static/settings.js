@@ -67,7 +67,7 @@
     if (gate) {
       try { applySettings(); } catch (error) { console.error("Не удалось применить тему", error); }
       try { initAccessActions(); } catch (error) { console.error("Не удалось включить проверку доступа", error); }
-      await initTelegramAuth(true);
+      initGateAccess();
       return;
     }
 
@@ -309,23 +309,6 @@
     return Math.abs(hash).toString(36);
   }
 
-  function showAuthOverlay() {
-    let overlay = document.querySelector("[data-auth-overlay]");
-    if (!overlay) {
-      overlay = document.createElement("div");
-      overlay.className = "auth-overlay";
-      overlay.dataset.authOverlay = "true";
-      overlay.innerHTML = `<div class="auth-overlay-card"><span class="auth-spinner"></span><span>Проверяем доступ в Telegram…</span></div>`;
-      document.body.appendChild(overlay);
-    }
-    overlay.hidden = false;
-  }
-
-  function hideAuthOverlay() {
-    const overlay = document.querySelector("[data-auth-overlay]");
-    if (overlay) overlay.hidden = true;
-  }
-
   async function postTelegramAuth(initData) {
     return apiRequest("/api/auth/telegram", {
       method: "POST", body: JSON.stringify({ init_data: initData }), timeoutMs: 18000
@@ -334,14 +317,14 @@
 
   let authInFlight = false;
   function startBackgroundAuth() {
-    const refresh = () => { if (!document.hidden) initTelegramAuth(false); };
+    const refresh = () => { if (!document.hidden) initTelegramAuth(); };
     window.setTimeout(refresh, 0);
     window.setInterval(refresh, 60000);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
   }
 
-  async function initTelegramAuth(blocking = false) {
+  async function initTelegramAuth() {
     const initData = getTelegramInitData();
     const viewer = window.ZEFIRKI_VIEWER || {};
     if (!initData || authInFlight || viewer.admin_preview) return false;
@@ -362,9 +345,9 @@
     if (!needsRefresh) return false;
 
     authInFlight = true;
-    if (blocking) showAuthOverlay();
     try {
       const data = await postTelegramAuth(initData);
+      if (!data.viewer || data.viewer.authenticated !== true || !data.viewer.user_id || typeof data.viewer.app_access !== "boolean") throw new Error("Некорректный ответ проверки доступа");
       try {
         sessionStorage.setItem(refreshKey, String(Date.now()));
       } catch (error) {
@@ -388,8 +371,90 @@
       return false;
     } finally {
       authInFlight = false;
-      if (blocking) hideAuthOverlay();
     }
+  }
+
+  // The access gate contains no protected content. Its only initial view is
+  // the same neutral spinner as the static launcher. Only a verified refusal
+  // may reveal the subscription card; a failed check is not a refusal.
+  let gateState = "loading";
+  let gateCheckInFlight = false;
+  function setGateView(state, message = "") {
+    gateState = state;
+    document.querySelectorAll("[data-gate-view]").forEach(view => {
+      view.hidden = view.dataset.gateView !== state;
+    });
+    const error = document.querySelector("[data-gate-error]");
+    if (error && message) error.textContent = message;
+  }
+
+  const gateDelay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+
+  async function checkGateAccess({ quiet = false } = {}) {
+    if (gateCheckInFlight) return;
+    gateCheckInFlight = true;
+    if (!quiet) setGateView("loading");
+    try {
+      let initData = getTelegramInitData();
+      // Some Telegram clients expose launch data shortly after DOMContentLoaded.
+      for (let attempt = 0; !initData && attempt < 6; attempt++) {
+        await gateDelay(250);
+        initData = getTelegramInitData();
+      }
+      if (!initData) {
+        if (!quiet || gateState !== "denied") setGateView("error", "Откройте читалку через кнопку Mini App в Telegram и попробуйте ещё раз.");
+        return;
+      }
+
+      const result = await postTelegramAuth(initData);
+      const viewer = result && result.viewer;
+      if (!viewer || viewer.authenticated !== true || !viewer.user_id || typeof viewer.app_access !== "boolean") {
+        throw new Error("Некорректный ответ проверки доступа");
+      }
+      window.ZEFIRKI_VIEWER = viewer;
+      // Do not reload on a denial: the current page can display the confirmed result.
+      if (viewer.app_access) {
+        setGateView("loading");
+        try { sessionStorage.setItem(`zefirki_auth_refresh_${simpleHash(initData)}`, String(Date.now())); } catch (_) {}
+        window.location.reload();
+        return;
+      }
+      setGateView("denied");
+    } catch (error) {
+      console.warn("Фоновая проверка доступа временно недоступна", error);
+      if (!quiet || gateState !== "denied") {
+        setGateView("error", error && (error.status === 401 || error.status === 403)
+          ? "Закройте читалку и откройте её заново через Telegram."
+          : "Не удалось связаться с сервером. Попробуйте ещё раз.");
+      }
+    } finally {
+      gateCheckInFlight = false;
+    }
+  }
+
+  function initGateAccess() {
+    // Match Telegram/launcher when the reader has no explicit theme override.
+    try {
+      const preference = getSettings().siteTheme;
+      const telegram = getTelegramWebApp();
+      if ((!preference || preference === "system") && telegram && ["dark", "light"].includes(telegram.colorScheme)) {
+        document.documentElement.dataset.launchTheme = telegram.colorScheme;
+      }
+    } catch (_) {}
+    document.querySelector("[data-gate-retry]")?.addEventListener("click", () => checkGateAccess());
+    let lastAutomaticCheck = 0;
+    const refresh = () => {
+      if (document.hidden || gateCheckInFlight || Date.now() - lastAutomaticCheck < 1500) return;
+      lastAutomaticCheck = Date.now();
+      checkGateAccess({ quiet: gateState === "denied" });
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    // Recheck after returning from the subscription link without flashing loaders.
+    window.setInterval(() => { if (gateState === "denied") refresh(); }, 60000);
+    lastAutomaticCheck = Date.now();
+    checkGateAccess();
   }
 
   function initAccessActions() {
@@ -400,70 +465,6 @@
         if (telegram && href.startsWith("https://t.me/") && typeof telegram.openTelegramLink === "function") {
           event.preventDefault();
           telegram.openTelegramLink(href);
-        }
-      });
-    });
-
-    const accessGate = document.querySelector("[data-app-access-gate]");
-    let subscribeOpenedAt = 0;
-    let gateRefreshInFlight = false;
-
-    document.querySelectorAll("[data-access-subscribe]").forEach(function (link) {
-      link.addEventListener("click", function () {
-        subscribeOpenedAt = Date.now();
-      });
-    });
-
-    async function refreshAccessAfterSubscribe() {
-      if (!accessGate || !subscribeOpenedAt || gateRefreshInFlight) return;
-      if (Date.now() - subscribeOpenedAt < 700) return;
-      const initData = getTelegramInitData();
-      if (!initData) return;
-
-      gateRefreshInFlight = true;
-      showAuthOverlay();
-      try {
-        await postTelegramAuth(initData);
-        window.location.reload();
-      } catch (error) {
-        console.error(error);
-        gateRefreshInFlight = false;
-        hideAuthOverlay();
-      }
-    }
-
-    if (accessGate) {
-      window.addEventListener("focus", function () {
-        window.setTimeout(refreshAccessAfterSubscribe, 250);
-      });
-      document.addEventListener("visibilitychange", function () {
-        if (document.visibilityState === "visible") {
-          window.setTimeout(refreshAccessAfterSubscribe, 250);
-        }
-      });
-    }
-
-    document.querySelectorAll("[data-refresh-access]").forEach(function (button) {
-      button.addEventListener("click", async function () {
-        const initData = getTelegramInitData();
-        if (!initData) {
-          alert(
-            "Telegram не передал данные Mini App — закройте это окно и откройте читалку через кнопку Mini App в боте, а не через обычную ссылку"
-          );
-          return;
-        }
-        button.disabled = true;
-        button.textContent = "Проверяем…";
-        showAuthOverlay();
-        try {
-          await postTelegramAuth(initData);
-          window.location.reload();
-        } catch (error) {
-          console.error(error);
-          hideAuthOverlay();
-          button.disabled = false;
-          button.textContent = "Проверить доступ ещё раз";
-          alert(error.message || "Не удалось проверить доступ");
         }
       });
     });

@@ -339,8 +339,10 @@ def parse_iso_datetime(value: Any) -> datetime | None:
 
 
 def get_active_external_subscriptions(user_id: int) -> list[dict[str, Any]]:
-    if not supabase_ready() or not user_id:
+    if not user_id:
         return []
+    if not supabase_ready():
+        raise HTTPException(status_code=503, detail="Проверка подписки временно недоступна")
     try:
         rows = db_select(
             "user_subscriptions",
@@ -348,8 +350,7 @@ def get_active_external_subscriptions(user_id: int) -> list[dict[str, Any]]:
             order="expires_at.desc",
         )
     except Exception as error:
-        print("Subscription lookup failed:", error)
-        return []
+        raise HTTPException(status_code=503, detail="Проверка подписки временно недоступна") from error
     now = utc_now()
     active = []
     for row in rows:

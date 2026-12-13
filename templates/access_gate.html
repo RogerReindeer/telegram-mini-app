@@ -6,11 +6,40 @@
   <title>Доступ к читалке — {{ app_title }}</title>
   <link rel="stylesheet" href="{{ static_url('style.css') }}" />
   <link rel="stylesheet" href="{{ static_url('enhancements.css') }}" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    /* Critical startup styles: no frame with the subscription card before auth. */
+    [data-gate-view][hidden] { display: none !important; }
+    [data-gate-view="loading"] {
+      position: fixed; inset: 0; z-index: 6000; display: grid; place-items: center;
+      background: #fff8f3; color-scheme: light;
+    }
+    [data-gate-view="loading"] > span {
+      width: 34px; height: 34px; box-sizing: border-box;
+      border: 3px solid rgba(255, 106, 0, .18); border-top-color: #ff6a00;
+      border-radius: 50%; animation: gate-spin .75s linear infinite;
+    }
+    @keyframes gate-spin { to { transform: rotate(360deg); } }
+    @media (prefers-color-scheme: dark) {
+      [data-gate-view="loading"] { background: #100d0b; color-scheme: dark; }
+      [data-gate-view="loading"] > span { border-color: rgba(255, 145, 65, .18); border-top-color: #ff8128; }
+    }
+    html[data-launch-theme="light"] [data-gate-view="loading"] { background: #fff8f3; color-scheme: light; }
+    html[data-launch-theme="dark"] [data-gate-view="loading"] { background: #100d0b; color-scheme: dark; }
+    html[data-launch-theme="light"] [data-gate-view="loading"] > span { border-color: rgba(255, 106, 0, .18); border-top-color: #ff6a00; }
+    html[data-launch-theme="dark"] [data-gate-view="loading"] > span { border-color: rgba(255, 145, 65, .18); border-top-color: #ff8128; }
+    @media (prefers-reduced-motion: reduce) { [data-gate-view="loading"] > span { animation-duration: 1.8s; } }
+  </style>
 </head>
 <body class="page-access-gate" data-app-access-gate>
   {% set gate_fox = fox.fox_sitting_front or fox.fox_heart or fox.fox_pic or fox.fox_peek_right or fox.fox_side %}
-  <main class="access-gate-shell">
+  <script>
+    try {
+      const preference = JSON.parse(localStorage.getItem("zefirki_reader_settings") || "{}").siteTheme;
+      if (preference === "light" || preference === "dark") document.documentElement.dataset.launchTheme = preference;
+    } catch (_) {}
+  </script>
+  <div data-gate-view="loading" role="status" aria-label="Загрузка"><span aria-hidden="true"></span></div>
+  <main class="access-gate-shell" data-gate-view="denied" hidden>
     <div class="access-gate-brand" aria-label="Зефиркины баоцзы">
       <span aria-hidden="true">🥟</span>
       <span>Зефиркины баоцзы</span>
@@ -32,6 +61,15 @@
     </section>
   </main>
 
+  <main class="access-gate-shell" data-gate-view="error" hidden>
+    <section class="access-gate-card" aria-labelledby="access-error-title">
+      <h1 id="access-error-title">Не удалось открыть читалку</h1>
+      <p class="access-gate-copy" data-gate-error>Попробуйте ещё раз.</p>
+      <button class="access-gate-primary" type="button" data-gate-retry>Повторить</button>
+    </section>
+  </main>
+  <noscript><style>[data-gate-view="loading"] { display: none !important; }</style><p>Откройте читалку через Telegram с включённым JavaScript.</p></noscript>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>window.ZEFIRKI_FOX = {{ fox | tojson }}; window.ZEFIRKI_VIEWER = {{ viewer | tojson }};</script>
   <script src="{{ static_url('settings.js') }}"></script>
   <script src="{{ static_url('settings-panel.js') }}"></script>

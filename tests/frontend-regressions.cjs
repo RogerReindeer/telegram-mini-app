@@ -64,3 +64,102 @@ test('retired public store assets are absent', () => {
     assert.equal(fs.existsSync(path.join(__dirname, '../static', file)), false);
   }
 });
+
+function gateHarness() {
+  const { api, context, node } = harness('settings.js', 'checkGateAccess, initTelegramAuth');
+  const views = ['loading','denied','error'].map(state => {
+    const view = node('[data-gate-view="' + state + '"]');
+    view.dataset.gateView = state;
+    view.hidden = state !== 'loading';
+    return view;
+  });
+  const oldQueryAll = context.document.querySelectorAll;
+  context.document.querySelectorAll = selector => selector === '[data-gate-view]' ? views : oldQueryAll(selector);
+  const timers = new Map();
+  context.sessionStorage = {
+    getItem: key => timers.get(key) || null,
+    setItem: (key, value) => timers.set(key, value)
+  };
+  context.window.Telegram = { WebApp: { initData: 'signed-launch-data' } };
+  context.window.location.search = '';
+  context.window.location.hash = '';
+  let reloads = 0;
+  context.window.location.reload = () => { reloads++; };
+  context.window.setTimeout = setTimeout;
+  context.window.clearTimeout = clearTimeout;
+  return { api, context, node, state: () => views.find(view => !view.hidden)?.dataset.gateView, reloads: () => reloads };
+}
+
+test('first access check never shows subscription card while pending and keeps loader on success', async () => {
+  const h = gateHarness();
+  let resolve;
+  h.context.fetch = () => new Promise(done => { resolve = done; });
+  const pending = h.api.checkGateAccess();
+  assert.equal(h.state(), 'loading');
+  resolve({ ok: true, json: async () => ({ viewer: { authenticated:true, user_id:5, app_access:true } }) });
+  await pending;
+  assert.equal(h.state(), 'loading');
+  assert.equal(h.reloads(), 1);
+});
+
+test('confirmed refusal reveals the subscription card without reload', async () => {
+  const h = gateHarness();
+  h.context.fetch = async () => ({ ok:true, json:async () => ({ viewer: { authenticated:true, user_id:5, app_access:false } }) });
+  await h.api.checkGateAccess();
+  assert.equal(h.state(), 'denied');
+  assert.equal(h.reloads(), 0);
+});
+
+test('network and malformed responses cannot masquerade as subscription denial', async () => {
+  const h = gateHarness();
+  h.context.fetch = async () => ({ ok:false, status:503, json:async () => ({ error: 'down' }) });
+  await h.api.checkGateAccess();
+  assert.equal(h.state(), 'error');
+  h.context.fetch = async () => ({ ok:true, json:async () => ({ viewer: {} }) });
+  await h.api.checkGateAccess();
+  assert.equal(h.state(), 'error');
+  assert.equal(h.reloads(), 0);
+});
+
+test('background recheck leaves confirmed gate visible; on approval it opens the app', async () => {
+  const h = gateHarness();
+  h.context.fetch = async () => ({ ok:true, json:async () => ({ viewer: { authenticated:true, user_id:5, app_access:false } }) });
+  await h.api.checkGateAccess();
+  let resolve;
+  h.context.fetch = () => new Promise(done => { resolve = done; });
+  const pending = h.api.checkGateAccess({ quiet:true });
+  assert.equal(h.state(), 'denied');
+  resolve({ ok:true, json:async () => ({viewer:{authenticated:true,user_id:5,app_access:true}}) });
+  await pending;
+  assert.equal(h.state(), 'loading');
+  assert.equal(h.reloads(), 1);
+});
+
+test('initial HTML hides denial and error before any JavaScript runs', () => {
+  const template = fs.readFileSync(path.join(__dirname, '../templates/access_gate.html'), 'utf8');
+  assert.match(template, /data-gate-view="denied" hidden/);
+  assert.match(template, /data-gate-view="error" hidden/);
+  assert.match(template, /data-gate-view="loading" role="status"/);
+  assert.match(template, /\[data-gate-view\]\[hidden\]\s*\{ display: none !important/);
+  const settings = fs.readFileSync(path.join(__dirname, '../static/settings.js'), 'utf8');
+  assert.doesNotMatch(settings, /Проверяем доступ|showAuthOverlay/);
+});
+
+test('authorized user refresh is silent and unchanged access does not reload', async () => {
+  const h = gateHarness();
+  const viewer = { authenticated:true, user_id:5, app_access:true, role:'keeper', auth_version:4 };
+  h.context.window.ZEFIRKI_VIEWER = viewer;
+  h.context.fetch = async () => ({ ok:true, json:async () => ({ viewer }) });
+  await h.api.initTelegramAuth();
+  assert.equal(h.reloads(), 0);
+});
+
+test('missing Telegram launch data does not display the subscription card', async () => {
+  const h = gateHarness();
+  h.context.window.Telegram.WebApp.initData = '';
+  h.context.window.setTimeout = cb => { cb(); return 1; };
+  h.context.window.clearTimeout = () => {};
+  h.context.fetch = () => assert.fail('must not authenticate without signed launch data');
+  await h.api.checkGateAccess();
+  assert.equal(h.state(), 'error');
+});

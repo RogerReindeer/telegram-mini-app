@@ -1,6 +1,6 @@
 "use strict";
 
-const STARTUP_CACHE = "zefirki-startup-v260";
+const STARTUP_CACHE = "zefirki-startup-v261";
 const STARTUP_SHELL_URL = "/startup-shell";
 const NETWORK_GRACE_MS = 1200;
 
@@ -60,7 +60,7 @@ self.addEventListener("fetch", function (event) {
   if (!isReaderNavigation(event.request)) return;
   const url = new URL(event.request.url);
 
-  // The startup shell adds this one-use marker after /health succeeds. That
+  // The startup shell adds this one-use marker after /ready succeeds. That
   // request must wait for the real HTML instead of receiving the shell again.
   if (url.searchParams.has("__reader_boot")) {
     event.respondWith(fetch(event.request));
