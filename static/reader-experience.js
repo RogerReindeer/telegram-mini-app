@@ -267,7 +267,7 @@
       loadingPrevious = true;
       setStatus(topStatus, '<span class="chapter-loading-spinner" aria-hidden="true"></span><span>Загружаю предыдущую главу…</span>', true);
       const currentUrl = previousUrl;
-      fetch(currentUrl, { credentials: 'same-origin' })
+      fetch(currentUrl, { credentials: 'same-origin', cache: 'no-store' })
         .then(function (response) { if (!response.ok) throw new Error(String(response.status)); return response.text(); })
         .then(function (html) {
           const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -303,7 +303,7 @@
       loadingNext = true;
       setStatus(bottomStatus, '<span class="chapter-loading-spinner" aria-hidden="true"></span><span>Загружаю следующую главу…</span>', false);
       const currentUrl = nextUrl;
-      fetch(currentUrl, { credentials: 'same-origin' })
+      fetch(currentUrl, { credentials: 'same-origin', cache: 'no-store' })
         .then(function (response) { if (!response.ok) throw new Error(String(response.status)); return response.text(); })
         .then(function (html) {
           const doc = new DOMParser().parseFromString(html, 'text/html');

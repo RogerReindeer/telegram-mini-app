@@ -54,16 +54,31 @@
     } catch (_) {}
     return {site, reader};
   }
+  function isIOS(tg) {
+    return !!tg && (tg.platform === "ios" || /iPhone|iPad|iPod/i.test(navigator.userAgent || ""));
+  }
+  function canFullscreen(tg) {
+    return !!tg && typeof tg.requestFullscreen === "function" &&
+      (typeof tg.isVersionAtLeast !== "function" || tg.isVersionAtLeast("8.0"));
+  }
+  // Native iOS safe-area events can arrive after the WebView paints the next
+  // chapter. Reserve a safe band immediately, including while fullscreen is
+  // pending. The CSS fallback protects clients returning zero inset values.
+  let fullscreenPending = isIOS(telegram()) && canFullscreen(telegram());
+  let alreadyFullscreen = false;
+  let fullscreenUnsupported = false;
   function safeInsets() {
     const tg = telegram();
-    const fullscreen = !!tg?.isFullscreen;
-    root.classList.toggle("tg-app-fullscreen", fullscreen);
+    const fullscreen = !!tg?.isFullscreen || alreadyFullscreen;
+    const reserve = fullscreen || (isIOS(tg) && fullscreenPending);
+    root.classList.toggle("tg-app-fullscreen", reserve);
+    root.classList.toggle("tg-app-ios-fullscreen", reserve && isIOS(tg));
     if (fullscreen) apply();
     else lastHeaderColor = "";
     ["top","right","bottom","left"].forEach(side => {
-      const first = Number(tg?.safeAreaInset?.[side]) || 0;
-      const second = Number(tg?.contentSafeAreaInset?.[side]) || 0;
-      root.style.setProperty("--tg-app-safe-" + side, fullscreen ? Math.max(0, first + second) + "px" : "0px");
+      const first = Math.max(0, Number(tg?.safeAreaInset?.[side]) || 0);
+      const second = Math.max(0, Number(tg?.contentSafeAreaInset?.[side]) || 0);
+      root.style.setProperty("--tg-app-safe-" + side, reserve ? (first + second) + "px" : "0px");
     });
   }
   let attempted = false;
@@ -71,34 +86,49 @@
     const tg = telegram();
     if (!tg || root.dataset.tgViewportReady) return;
     root.dataset.tgViewportReady = "true";
-    try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
     safeInsets();
     if (typeof tg.onEvent === "function") {
-      ["safeAreaChanged","contentSafeAreaChanged","fullscreenChanged","fullscreenFailed","viewportChanged"].forEach(event => tg.onEvent(event, safeInsets));
+      ["safeAreaChanged","contentSafeAreaChanged","viewportChanged","activated"].forEach(event => tg.onEvent(event, safeInsets));
+      tg.onEvent("fullscreenChanged", () => {
+        fullscreenPending = false;
+        alreadyFullscreen = false;
+        safeInsets();
+      });
+      tg.onEvent("fullscreenFailed", (event) => {
+        // Telegram reports ALREADY_FULLSCREEN on some navigations before
+        // isFullscreen is populated in the newly loaded JavaScript context.
+        alreadyFullscreen = event?.error === "ALREADY_FULLSCREEN";
+        fullscreenUnsupported = event?.error === "UNSUPPORTED";
+        fullscreenPending = false;
+        safeInsets();
+      });
       tg.onEvent("themeChanged", () => apply());
     }
-    if (tg.platform !== "ios" && !/iPhone|iPad|iPod/i.test(navigator.userAgent || "")) return;
+    window.addEventListener("resize", safeInsets);
+    window.addEventListener("orientationchange", safeInsets);
+    window.addEventListener("pageshow", safeInsets);
+    try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
+    if (!isIOS(tg)) return;
     try { if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand(); } catch (_) {}
-    if (typeof tg.requestFullscreen !== "function" || (typeof tg.isVersionAtLeast === "function" && !tg.isVersionAtLeast("8.0"))) return;
+    if (!canFullscreen(tg)) { fullscreenPending = false; safeInsets(); return; }
     function request() {
-      if (tg.isFullscreen) { safeInsets(); return; }
-      try { tg.requestFullscreen(); } catch (_) {}
+      if (tg.isFullscreen || alreadyFullscreen) { fullscreenPending = false; safeInsets(); return; }
+      fullscreenPending = true;
+      safeInsets();
+      try { tg.requestFullscreen(); } catch (_) { fullscreenPending = false; safeInsets(); }
     }
     if (!attempted) {
       attempted = true;
       request();
-      // One user-gesture retry for clients requiring interaction; never loops.
-      const retry = () => { if (!tg.isFullscreen) request(); };
-      if (!tg.isFullscreen) {
+      const retry = () => { if (!tg.isFullscreen && !alreadyFullscreen && !fullscreenUnsupported) request(); };
+      if (!tg.isFullscreen && !alreadyFullscreen && !fullscreenUnsupported) {
         document.addEventListener("pointerdown", retry, { once: true, passive: true });
-        if (typeof tg.onEvent === "function") tg.onEvent("fullscreenChanged", () => {
-          if (tg.isFullscreen) document.removeEventListener("pointerdown", retry);
-        });
       }
     }
   }
   window.ZEFIRKI_APPEARANCE = { normalize, siteTheme, apply, initTelegramViewport };
   apply();
+  safeInsets();
   document.addEventListener("DOMContentLoaded", () => { apply(); initTelegramViewport(); });
   const media = matchMedia("(prefers-color-scheme: dark)");
   if (media.addEventListener) media.addEventListener("change", () => apply());

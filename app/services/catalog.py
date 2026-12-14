@@ -265,6 +265,7 @@ def normalize_chapter_row(row: dict) -> dict:
 
 def adapt_novel_from_db(row: dict) -> dict:
     adapted = dict(row)
+    adapted["crm_snapshot_id"] = to_int(row.get("crm_snapshot_id"), 0)
     novel_id = clean_value(row.get("novel_id"))
     short_title = clean_value(row.get("novel_short")) or clean_value(row.get("title_ru"))
     title_ru = clean_value(row.get("title_ru")) or short_title
@@ -299,6 +300,7 @@ def adapt_novel_from_db(row: dict) -> dict:
 
 def adapt_chapter_from_db(row: dict) -> dict:
     adapted = dict(row)
+    adapted["crm_snapshot_id"] = to_int(row.get("crm_snapshot_id"), 0)
     chapter_id = clean_value(row.get("chapter_id"))
     free_url = clean_value(row.get("telegraph_free_url"))
     premium_url = clean_value(row.get("telegraph_premium_url"))
@@ -559,7 +561,9 @@ def _load_novel_chapters_uncached(novel_id: str) -> list[dict]:
     return [adapt_chapter_from_db(row) for row in rows]
 
 
-def get_novel_chapters(novel_id: str) -> list[dict]:
+def get_novel_chapters(novel_id: str, *, fresh: bool = False) -> list[dict]:
+    if fresh:
+        return _load_novel_chapters_uncached(novel_id)
     return cache_get_or_set(
         f"catalog:novel_chapters:{novel_id}",
         catalog_cache_ttl(),
@@ -613,7 +617,9 @@ def _load_chapter_by_id_uncached(chapter_id: str) -> dict | None:
     return adapt_chapter_from_db(rows[0]) if rows else None
 
 
-def get_chapter_by_id(chapter_id: str) -> dict | None:
+def get_chapter_by_id(chapter_id: str, *, fresh: bool = False) -> dict | None:
+    if fresh:
+        return _load_chapter_by_id_uncached(chapter_id)
     return cache_get_or_set(
         f"catalog:chapter_by_id:{chapter_id}",
         catalog_cache_ttl(),
@@ -629,7 +635,9 @@ def _load_novel_by_id_uncached(novel_id: str) -> dict | None:
     return adapt_novel_from_db(rows[0]) if rows else None
 
 
-def get_novel_by_id(novel_id: str) -> dict | None:
+def get_novel_by_id(novel_id: str, *, fresh: bool = False) -> dict | None:
+    if fresh:
+        return _load_novel_by_id_uncached(novel_id)
     return cache_get_or_set(
         f"catalog:novel_by_id:{novel_id}",
         catalog_cache_ttl(),

@@ -105,7 +105,10 @@
         <div class="chapter-end-gate-icon" aria-hidden="true">🔒</div>
         <div class="chapter-end-gate-copy">
           <div class="chapter-end-gate-kicker">Последняя доступная глава</div>
-          {% if next_locked_chapter.is_extra %}
+          {% if next_locked_chapter.access_status.startswith("crm_") %}
+            <h2>{% if next_locked_chapter.is_extra %}🎁 {% endif %}{{ next_locked_chapter.access_title }}</h2>
+            <p>{{ next_locked_chapter.access_description }}</p>
+          {% elif next_locked_chapter.is_extra %}
             <h2>🎁 Следующая глава — экстра</h2>
             <p>Дополнительные главы доступны по подписке после релиза.</p>
           {% elif next_locked_chapter.is_subscription_chapter %}

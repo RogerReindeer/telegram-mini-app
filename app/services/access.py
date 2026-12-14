@@ -14,6 +14,7 @@ from typing import Any
 
 from ..utils import clean_value, is_date_open, parse_chapter_id, parse_date, to_bool, to_int, today_iso
 from .auth import role_rank, viewer_access_profile
+from . import crm_v20
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ def novel_is_gift(novel: dict) -> bool:
     AccessModel values must not move an ordinary novel to the subscriber-only
     section.
     """
+    if crm_v20.is_v20_context(novel=novel):
+        return novel.get("publication_model") == "gift"
     return "🎁" in clean_value(novel.get("post_icons"))
 
 
@@ -343,6 +346,8 @@ def apply_novel_status_access_boundaries(chapters: list[dict], novel: dict) -> l
     Release dates are display metadata and never extend the synchronized range.
     """
     chapter_rows = [dict(chapter) for chapter in chapters or []]
+    if crm_v20.is_v20_context(novel=novel) or any(crm_v20.is_v20_context(chapter=row) for row in chapter_rows):
+        return chapter_rows
     traveler_boundary = clean_value(novel.get("traveler_access_through"))
     keeper_boundary = clean_value(novel.get("keeper_access_through")) or traveler_boundary
     is_gift = novel_is_gift(novel)
@@ -439,6 +444,8 @@ def chapter_is_extra(chapter: dict) -> bool:
 
 def chapter_extra_access_url(chapter: dict, role: str) -> str:
     """Extras never become public. The main release opens both paid tiers."""
+    if crm_v20.is_v20_context(chapter=chapter):
+        return ""  # Policy context is required.
     if role not in {"traveler", "keeper"} or not chapter_is_translated(chapter):
         return ""
     main = clean_value(chapter.get("free_release_date"))
@@ -461,6 +468,8 @@ def chapter_traveler_access_enabled(chapter: dict, novel: dict | None = None) ->
     A per-request effective snapshot is authoritative for both true and false
     values.  Raw database rows may still recover from the NovelStatus endpoint.
     """
+    if crm_v20.is_v20_context(chapter, novel):
+        return bool(_crm_role_url(chapter, novel or {}, "traveler"))
     if chapter_is_extra(chapter):
         return bool(chapter_extra_access_url(chapter, "traveler"))
     if _has_explicit_novel_status_marker(chapter, "traveler"):
@@ -480,6 +489,8 @@ def chapter_traveler_access_enabled(chapter: dict, novel: dict | None = None) ->
 
 def chapter_traveler_url(chapter: dict, novel: dict | None = None) -> str:
     """Return the source opened by the 🌱 NovelStatus boundary."""
+    if crm_v20.is_v20_context(chapter, novel):
+        return _crm_role_url(chapter, novel or {}, "traveler")
     if chapter_is_extra(chapter):
         return chapter_extra_access_url(chapter, "traveler")
     if not chapter_traveler_access_enabled(chapter, novel):
@@ -497,6 +508,8 @@ def chapter_guest_free_url(chapter: dict, novel: dict | None = None) -> str:
 
     Gift novels remain subscription-only regardless of ``FreeReleaseDate``.
     """
+    if crm_v20.is_v20_context(chapter, novel):
+        return _crm_role_url(chapter, novel or {}, "guest")
     if chapter_is_extra(chapter) or novel_is_gift(novel or {}):
         return ""
 
@@ -518,6 +531,8 @@ def chapter_public_ready(chapter: dict, novel: dict | None = None) -> bool:
 
 def chapter_keeper_access_enabled(chapter: dict, novel: dict | None = None) -> bool:
     """Resolve the 📜 boundary, with Keeper inheriting the full 🌱 range."""
+    if crm_v20.is_v20_context(chapter, novel):
+        return bool(_crm_role_url(chapter, novel or {}, "keeper"))
     if chapter_is_extra(chapter):
         return bool(chapter_extra_access_url(chapter, "keeper"))
     if chapter_traveler_access_enabled(chapter, novel):
@@ -541,6 +556,8 @@ def chapter_keeper_access_enabled(chapter: dict, novel: dict | None = None) -> b
 
 
 def chapter_keeper_url(chapter: dict, novel: dict | None = None) -> str:
+    if crm_v20.is_v20_context(chapter, novel):
+        return _crm_role_url(chapter, novel or {}, "keeper")
     if chapter_is_extra(chapter):
         return chapter_extra_access_url(chapter, "keeper")
     if not chapter_keeper_access_enabled(chapter, novel):
@@ -557,6 +574,8 @@ def chapter_premium_ready(chapter: dict, novel: dict | None = None) -> bool:
 def chapter_subscription_url(
     chapter: dict, viewer_role: str = "traveler", novel: dict | None = None
 ) -> str:
+    if crm_v20.is_v20_context(chapter, novel):
+        return _crm_role_url(chapter, novel or {}, viewer_role)
     if chapter_is_extra(chapter):
         return chapter_extra_access_url(chapter, clean_value(viewer_role).lower())
     if clean_value(viewer_role).lower() == "keeper":
@@ -574,6 +593,8 @@ def chapter_content_url_for_role(
     chapter: dict, viewer_role: str, novel: dict | None = None
 ) -> str:
     """Legacy helper kept for older code paths."""
+    if crm_v20.is_v20_context(chapter, novel):
+        return _crm_role_url(chapter, novel or {}, viewer_role)
     if chapter.get("is_visible") is not True:
         return ""
     if chapter_is_extra(chapter):
@@ -768,6 +789,23 @@ def access_paywall_copy(
     early chapters in any novel. The current chapter therefore never shows two
     competing subscription offers.
     """
+    if crm_v20.is_v20_context(chapter, novel):
+        traveler = decision.status == "crm_traveler_required" and decision.viewer_role == "guest"
+        keeper = decision.status in {"crm_traveler_required", "crm_keeper_required"} and decision.viewer_role in {"guest", "traveler"}
+        return {
+            "title": decision.title, "description": decision.description,
+            "severity": decision.severity, "release_label": format_release_date(decision.release_date),
+            "release_date": decision.release_date, "show_subscription_choices": traveler or keeper,
+            "show_traveler_purchase": traveler, "show_keeper_purchase": keeper,
+            "show_back_to_toc": True, "is_gift_subscription_gate": False,
+            "show_subscription_help": False, "show_refresh": not decision.allowed,
+            "unlock_button_label": "Получить доступ", "panel_title": "Доступ к главе",
+            "panel_description": "Выберите уровень подписки, открывающий эту главу.",
+            "traveler_option_title": "🌱 «Странствующий читатель»",
+            "traveler_option_description": "Доступ к выпущенным главам этого уровня.",
+            "keeper_option_title": "📜 «Хранитель свитков»",
+            "keeper_option_description": "Доступ к выпущенным главам этого уровня и 🌱.",
+        }
     release_label = format_release_date(decision.release_date)
     viewer_role = clean_value(profile.get("role") or decision.viewer_role) or "guest"
     viewer_rank = role_rank(viewer_role)
@@ -1002,6 +1040,56 @@ def profile_has_chapter_access(profile: dict[str, Any], chapter: dict) -> bool:
     return bool(chapter_id and chapter_id in owned)
 
 
+def _crm_role_url(chapter: dict, novel: dict, role: str) -> str:
+    index = {"guest": 0, "traveler": 1, "keeper": 2}.get(role)
+    if index is None:
+        return ""
+    flags = crm_v20.flags_for_read(chapter, novel)
+    if not flags[index]:
+        return ""
+    free, premium = crm_v20.sources(chapter)
+    return (free or premium) if flags[0] or role == "traveler" else (premium or free)
+
+
+def _decide_crm_chapter(chapter: dict, novel: dict, profile: dict[str, Any]) -> AccessDecision:
+    role = clean_value(profile.get("role")) or "guest"
+    def locked(status, title, description, required="guest", date="", action=""):
+        return AccessDecision(False, status, label=title, reason=status,
+                              viewer_role=role, required_role=required, release_date=date,
+                              title=title, description=description, primary_action=action)
+    if profile.get("app_access") is False or role not in {"guest", "traveler", "keeper"}:
+        return locked("crm_base_required", "Доступ закрыт", "Необходима действующая подписка на канал.")
+    if not crm_v20.snapshot_matches(chapter, novel):
+        return locked("crm_unmigrated", "Доступ обновляется", "Дождитесь завершения синхронизации библиотеки.")
+    if not crm_v20.valid_policy(novel) or not crm_v20.flags_valid(chapter, novel):
+        return locked("crm_policy_unknown", "Доступ уточняется", "Для главы пока нет подтверждённых условий доступа.")
+    index = {"guest": 0, "traveler": 1, "keeper": 2}[role]
+    eligible = crm_v20.eligible_roles(chapter, novel)
+    flags = crm_v20.flags_for_read(chapter, novel)
+    url = _crm_role_url(chapter, novel, role)
+    if url:
+        required = ("guest", "traveler", "keeper")[flags.index(True)]
+        status = {"guest":"public_open", "traveler":"subscription_open", "keeper":"premium_open"}[required]
+        return AccessDecision(True, status, url=url, label="Открыта",
+                              class_name="chapter-access-public", viewer_role=role,
+                              required_role=required, title="Открыта", severity="open")
+    if not eligible[2]:
+        return locked("crm_permanent_locked", "Закрыта", "Эта глава не входит в доступ по обычным подпискам. Покупки на внешних площадках не открывают её здесь автоматически.")
+    date = crm_v20.future_plan(chapter, novel, role)
+    schedule = f" Плановая дата — {format_release_date(date)}. Доступ откроется после подтверждения релиза." if date else ""
+    if flags[1] and index == 0:
+        return locked("crm_traveler_required", "По подписке", "Эта глава уже доступна подписчикам Boosty." + schedule,
+                      "traveler", date, "choose_subscription")
+    if flags[2] and index < 2:
+        return locked("crm_keeper_required", "Для Хранителей", "Эта глава уже доступна 📜 «Хранителям свитков»." + schedule,
+                      "keeper", date, "upgrade_keeper")
+    if not eligible[index]:
+        return locked("crm_tier_unreleased", "По подписке", "Ваш уровень доступа не предусматривает эту главу. Для старшего уровня релиз ещё не подтверждён.")
+    if not any(crm_v20.sources(chapter)):
+        return locked("crm_no_source", "Скоро", "Читаемый источник пока не добавлен." + schedule, date=date)
+    return locked("crm_unreleased", "Скоро", "Релиз ещё не подтверждён." + schedule, date=date)
+
+
 def _decide_chapter_access_raw(chapter: dict, novel: dict, profile: dict[str, Any]) -> AccessDecision:
     """Decide access from effective role boundaries plus scheduled public release.
 
@@ -1010,6 +1098,8 @@ def _decide_chapter_access_raw(chapter: dict, novel: dict, profile: dict[str, An
     everyone, even when the latest NovelStatus snapshot has not yet advanced.
     Gift novels remain subscription-only.
     """
+    if crm_v20.is_v20_context(chapter, novel):
+        return _decide_crm_chapter(chapter, novel, profile)
     role = normalize_required_role(profile.get("role") or "guest")
     is_gift_novel = novel_is_gift(novel)
     required_role = "traveler" if is_gift_novel else "guest"
@@ -1180,6 +1270,8 @@ def _decide_chapter_access_raw(chapter: dict, novel: dict, profile: dict[str, An
     )
 
 def decide_chapter_access(chapter: dict, novel: dict, profile: dict[str, Any]) -> AccessDecision:
+    if crm_v20.is_v20_context(chapter, novel):
+        return _decide_crm_chapter(chapter, novel, profile)
     return enrich_access_decision(_decide_chapter_access_raw(chapter, novel, profile), chapter, novel, profile)
 
 def chapter_content_url_for_access(chapter: dict, novel: dict, profile: dict[str, Any]) -> str:

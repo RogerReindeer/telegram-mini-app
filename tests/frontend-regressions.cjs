@@ -346,3 +346,37 @@ test('iOS fullscreen falls back to expand on older Telegram API, without repeate
   assert.equal(css['--reader-page-bg'], '#20150f');
   assert.equal(classes.has('tg-app-fullscreen'), false);
 });
+
+test('iOS fullscreen reserves native controls before inset events, survives already-fullscreen, and resets on exit', () => {
+  const events={}, classes=new Set(), css={};
+  let requests=0;
+  const tg={platform:'ios',colorScheme:'dark',isFullscreen:false,isExpanded:true,
+    isVersionAtLeast:()=>true,requestFullscreen(){ requests++; },
+    safeAreaInset:{top:0,bottom:0}, contentSafeAreaInset:{top:0,bottom:0},
+    onEvent(name,fn){events[name]=fn;}};
+  const doc={documentElement:{dataset:{},style:{setProperty(k,v){css[k]=v;}},
+    classList:{toggle(name,on){on?classes.add(name):classes.delete(name);}}},
+    body:{dataset:{}},addEventListener(name,fn){events[name]=fn;}};
+  const context={window:{Telegram:{WebApp:tg},addEventListener(){}},document:doc,
+    navigator:{userAgent:'iPhone'},localStorage:{getItem(){return '{}';}},
+    matchMedia:()=>({matches:false,addEventListener(){}})};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/app-appearance.js'),'utf8'),context);
+  assert(classes.has('tg-app-ios-fullscreen'), 'safe spacing must be ready before first paint');
+  events.DOMContentLoaded();
+  assert.equal(requests,1);
+  assert(classes.has('tg-app-ios-fullscreen'));
+  events.fullscreenFailed({error:'ALREADY_FULLSCREEN'});
+  assert(classes.has('tg-app-ios-fullscreen'));
+  tg.safeAreaInset.top=59;
+  tg.contentSafeAreaInset.top=40;
+  events.contentSafeAreaChanged();
+  assert.equal(css['--tg-app-safe-top'],'99px');
+  tg.isFullscreen=false;
+  events.fullscreenChanged();
+  assert(!classes.has('tg-app-ios-fullscreen'));
+  assert.equal(css['--tg-app-safe-top'],'0px');
+  // CSS also covers WebViews giving only CSS variables or initially zero values.
+  const layout=fs.readFileSync(path.join(__dirname,'../static/reader-polish.css'),'utf8');
+  assert.match(layout,/--app-safe-top: max\(96px, var\(--app-native-safe-top\)\)/);
+  assert.match(layout,/--tg-content-safe-area-inset-top/);
+});

@@ -18,6 +18,7 @@ from ..services.access import (
     viewer_can_access_required_role,
 )
 from ..services.auth import public_viewer, viewer_access_profile, viewer_fast_access_profile, viewer_from_request, viewer_has_app_identity
+from ..services import crm_v20
 from ..services.catalog import get_all_novels, get_chapter_by_id, get_chapters_for_novel_ids, get_fox, get_novel_by_id, get_novel_by_slug, get_novel_chapters
 from ..services.reader import (
     build_chapter_display_list_for_access,
@@ -169,8 +170,9 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         chapters, hidden_subscriber_count = build_chapter_display_list_for_access(raw_chapters, raw_novel, page_profile)
         subscription_gate = bool(
             novel_is_gift(raw_novel)
-            and not page_profile.get("has_full_book_access")
+            and (crm_v20.is_v20_context(novel=raw_novel) or not page_profile.get("has_full_book_access"))
             and not viewer_can_access_required_role(str(page_profile.get("role") or "guest"), "traveler")
+            and (not crm_v20.is_v20_context(novel=raw_novel) or novel_prepared.get("traveler_chapters_count", 0) > 0)
         )
         if subscription_gate:
             # The blurred table of contents is a visual preview, not an access
@@ -195,25 +197,29 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         viewer = public_viewer(viewer_from_request(request))
         if not _viewer_can_use_app(viewer):
             return access_gate(request, viewer)
-        raw_chapter = get_chapter_by_id(chapter_id)
+        raw_chapter = get_chapter_by_id(chapter_id, fresh=True)
         if not raw_chapter:
             raise HTTPException(status_code=404, detail="Chapter not found")
-        raw_novel = get_novel_by_id(str(raw_chapter.get("novel_id")))
+        raw_novel = get_novel_by_id(str(raw_chapter.get("novel_id")), fresh=True)
         # MiniAppVisible is the source of truth for whether a novel exists in
         # the reader at all.  A guessed /chapter/<id> URL must not bypass the
         # library/TOC visibility filter, including in browser admin-preview.
         if not _novel_is_reader_visible(raw_novel):
             raise HTTPException(status_code=404, detail="Novel not found")
-        raw_chapters = get_novel_chapters(str(raw_chapter.get("novel_id")))
+        raw_chapters = get_novel_chapters(str(raw_chapter.get("novel_id")), fresh=True)
         raw_chapters = apply_novel_status_access_boundaries(raw_chapters, raw_novel)
-        raw_chapter = next(
-            (
-                chapter
-                for chapter in raw_chapters
-                if str(chapter.get("chapter_id") or chapter.get("id") or "") == chapter_id
-            ),
-            raw_chapter,
+        listed_chapter = next(
+            (chapter for chapter in raw_chapters
+             if str(chapter.get("chapter_id") or chapter.get("id") or "") == chapter_id),
+            None,
         )
+        if crm_v20.is_v20_context(raw_chapter, raw_novel):
+            if listed_chapter is None or listed_chapter.get("crm_snapshot_id") != raw_chapter.get("crm_snapshot_id"):
+                raw_chapter = dict(raw_chapter, crm_snapshot_id=0)
+            else:
+                raw_chapter = listed_chapter
+        elif listed_chapter is not None:
+            raw_chapter = listed_chapter
         profile = viewer_fast_access_profile(viewer, int(raw_chapter.get("novel_id") or 0) or None)
         access_decision = decide_chapter_access(raw_chapter, raw_novel, profile)
         decision = access_decision

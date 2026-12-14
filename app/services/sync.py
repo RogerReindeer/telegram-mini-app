@@ -21,8 +21,10 @@ from ..database import db_delete, db_insert, db_rpc, db_select, db_update, db_up
 from ..utils import chapter_id_matches_parts, clean_value, is_date_open, normalize_part_no_for_storage, parse_chapter_id, parse_date, to_bool, to_float, to_int, today_iso
 from .access import normalize_readable_chapter_source, chapter_is_extra, chapter_extra_access_url
 
-EXPECTED_SCHEMA_VERSION = 19
-SUPPORTED_SCHEMA_VERSIONS = frozenset({19, 20})
+from . import crm_v20
+
+EXPECTED_SCHEMA_VERSION = 20
+SUPPORTED_SCHEMA_VERSIONS = frozenset({20})
 
 # Columns introduced by recent patches. The SQL migration remains the proper
 # fix, but production sync must not crash with HTTP 500 while PostgREST still
@@ -56,6 +58,7 @@ NOVEL_TABLE_COLUMNS = {
     "keeper_access_through", "progress_percent", "source_url_novelupdates",
     "source_url_official", "source_chapter_url", "telegram_post_url", "boosty_url",
     "boosty_premium_url", "telegraph_catalog_url",
+    *crm_v20.NOVEL_FIELDS,
 }
 
 CHAPTER_TABLE_COLUMNS = {
@@ -66,6 +69,7 @@ CHAPTER_TABLE_COLUMNS = {
     "telegraph_premium_code", "telegraph_free_url", "telegraph_free_code",
     "traveler_access", "traveler_access_source", "keeper_access",
     "keeper_access_order", "keeper_access_source", "qa_status",
+    *crm_v20.CHAPTER_FIELDS,
 }
 
 FOX_TABLE_COLUMNS = {"name", "url"}
@@ -244,6 +248,9 @@ def normalize_novel_row(row: dict) -> dict:
         "boosty_premium_url": clean_value(row.get("boosty_premium_url")) or None,
         "telegraph_catalog_url": clean_value(row.get("telegraph_catalog_url")) or None,
     }
+    for key in crm_v20.NOVEL_FIELDS:
+        if key in row:
+            normalized[key] = row[key]
     attach_private_sync_metadata(normalized, row)
     return filter_columns(normalized, NOVEL_TABLE_COLUMNS)
 
@@ -303,6 +310,12 @@ def normalize_chapter_row(row: dict) -> dict:
         "keeper_access_source": clean_value(row.get("keeper_access_source")) or None,
         "qa_status": to_bool(row.get("qa_status"), False),
     }
+    if "free_access" in row:
+        normalized["free_access"] = row["free_access"]
+    if "free_release_date" in row:
+        normalized["main_release_date"] = normalized["free_release_date"]
+    if "premium_release_date" in row:
+        normalized["early_access_release_date"] = normalized["premium_release_date"]
     attach_private_sync_metadata(normalized, row)
     if "is_extra" in row:
         flag = row.get("is_extra")
@@ -514,6 +527,59 @@ def _group_issues(issues: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]
     }
 
 
+def _v20_shape(raw: dict, fields, *, chapter=False) -> None:
+    missing = [key for key in fields if key not in raw]
+    if missing:
+        raise ValueError("schema 20: отсутствуют обязательные поля: " + ", ".join(missing))
+    if chapter:
+        for key in (*crm_v20.FLAGS, "is_extra"):
+            if type(raw[key]) is not bool:
+                raise ValueError(f"{key}: требуется JSON boolean")
+        if crm_v20.source_number(raw) is None:
+            raise ValueError("source_chapter_no: требуется исходный неотрицательный номер")
+        for modern, alias in (("main_release_date","free_release_date"),("early_access_release_date","premium_release_date")):
+            value = raw[modern]
+            if value is not None and (not isinstance(value, str) or parse_date(value) != value):
+                raise ValueError(f"{modern}: требуется YYYY-MM-DD или null")
+            if alias in raw and parse_date(raw[alias]) != value:
+                raise ValueError(f"{modern} и {alias}: конфликт дат")
+        for role in ("traveler", "keeper"):
+            source = raw.get(f"{role}_access_source")
+            if source != ("crm_actual" if raw[f"{role}_access"] else None):
+                raise ValueError(f"{role}_access_source: должен соответствовать фактическому флагу")
+    else:
+        model = raw["publication_model"]
+        if model is not None and model not in crm_v20.MODELS:
+            raise ValueError("publication_model: gradual/locked/gift или null")
+        for key in ("main_chapters", *crm_v20.LIMITS):
+            if raw[key] is not None and not crm_v20.is_integer(raw[key]):
+                raise ValueError(f"{key}: требуется неотрицательное целое или null")
+        for key in (*crm_v20.COUNTERS, "early_access_chapters", "translated_original_chapters"):
+            if not crm_v20.is_integer(raw.get(key)):
+                raise ValueError(f"{key}: требуется неотрицательное целое")
+        for key in crm_v20.BOUNDARIES:
+            if not isinstance(raw[key], str) or not re.fullmatch(r"[0-9]+(?:-[0-9]+)?", raw[key]):
+                raise ValueError(f"{key}: требуется координата исходной главы/части")
+
+
+def _validate_v20_rights(novels, chapters, issues, warnings):
+    groups = {}
+    for chapter in chapters:
+        groups.setdefault(chapter["novel_id"], []).append(chapter)
+    for novel in novels:
+        rows = groups.get(novel["novel_id"], [])
+        label = f"NovelID {novel['novel_id']}"
+        if not crm_v20.valid_policy(novel):
+            warnings.append(f"{label}: модель или лимиты не настроены; доступ закрыт.")
+        if all(novel.get(key) is not None for key in ("main_chapters", *crm_v20.LIMITS)) and novel.get("publication_model") in crm_v20.MODELS and not crm_v20.valid_policy(novel):
+            _append_issue(issues, severity="error", code="invalid_policy", label=label, message="Несогласованные пределы доступа.")
+        totals = tuple(sum(chapter.get(key) is True for chapter in rows) for key in crm_v20.FLAGS)
+        if totals != tuple(novel.get(key) for key in crm_v20.COUNTERS) or novel.get("early_access_chapters") != totals[2]-totals[1]:
+            _append_issue(issues, severity="error", code="access_counter_mismatch", label=label, message="Счётчики доступных строк не совпадают с фактическими флагами.")
+        for chapter in rows:
+            if not crm_v20.flags_valid(chapter, novel):
+                _append_issue(issues, severity="error", code="invalid_actual_access", label=f"ChapterID {chapter['chapter_id']}", message="Нарушение наследования, политики или отсутствие читаемого источника.")
+
 def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize a MiniApp sync payload without writing to Supabase."""
     issue_rows: list[dict[str, Any]] = []
@@ -533,7 +599,7 @@ def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     source = clean_value(payload.get("source")) or "Translation CRM"
-    schema_version = to_int(payload.get("schema_version"), 0) or EXPECTED_SCHEMA_VERSION
+    schema_version = payload.get("schema_version") if type(payload.get("schema_version")) is int else 0
 
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         supported = ", ".join(str(version) for version in sorted(SUPPORTED_SCHEMA_VERSIONS))
@@ -545,6 +611,15 @@ def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
             message=f"Неподдерживаемая версия схемы: {schema_version}. Поддерживаются: {supported}.",
             field="schema_version",
         )
+
+    if schema_version == 20 and payload.get("full_snapshot") is not True:
+        _append_issue(issue_rows, severity="error", code="full_snapshot_required", label="payload.full_snapshot", message="Schema 20 требует полного атомарного снимка.")
+    if schema_version == 20:
+        for key in ("novels","chapters","fox"):
+            if not isinstance(payload.get(key), list):
+                _append_issue(issue_rows, severity="error", code="array_required", label=key, message="Требуется JSON-массив.")
+        if not payload.get("novels"):
+            _append_issue(issue_rows, severity="error", code="empty_novels", label="novels", message="Пустой каталог запрещён.")
 
     novels_raw = _coerce_payload_collection(payload.get("novels") or payload.get("Novels") or [])
     chapters_raw = _coerce_payload_collection(payload.get("chapters") or payload.get("Chapters") or [])
@@ -564,6 +639,7 @@ def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
             _append_issue(issue_rows, severity="error", code="row_not_object", label=label, message="строка должна быть объектом.")
             continue
         try:
+            if schema_version == 20: _v20_shape(raw, crm_v20.NOVEL_FIELDS)
             row = normalize_novel_row(raw)
         except Exception as error:
             _append_issue(issue_rows, severity="error", code="normalization_failed", label=label, message=str(error))
@@ -590,6 +666,7 @@ def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
             _append_issue(issue_rows, severity="error", code="row_not_object", label=label, message="строка должна быть объектом.")
             continue
         try:
+            if schema_version == 20: _v20_shape(raw, crm_v20.CHAPTER_FIELDS, chapter=True)
             row = normalize_chapter_row(raw)
         except Exception as error:
             _append_issue(issue_rows, severity="error", code="normalization_failed", label=label, message=str(error))
@@ -633,9 +710,10 @@ def validate_sync_payload(payload: dict[str, Any]) -> dict[str, Any]:
         seen_fox_names.add(name)
         fox_rows.append(row)
 
-    warnings.extend(reconcile_novel_access_counters(novels, chapters))
-    release_warnings = [issue for chapter in chapters for issue in chapter_release_integrity_issues(chapter)]
-    warnings.extend(release_warnings)
+    if schema_version == 20:
+        _validate_v20_rights(novels, chapters, issue_rows, warnings)
+    # Plans and source metadata are not release evidence in v20.
+
 
     # Сохраняем порядок, но убираем полные дубли предупреждений.
     unique_warnings: list[str] = []
@@ -961,7 +1039,7 @@ def _apply_atomic_catalog_snapshot(
         ]
 
     response = db_rpc(
-        "apply_catalog_snapshot_v2",
+        "apply_catalog_snapshot_v20",
         {
             "p_novels": public_rows(novels),
             "p_chapters": public_rows(chapters),
@@ -971,7 +1049,7 @@ def _apply_atomic_catalog_snapshot(
     if isinstance(response, list):
         response = response[0] if response else {}
     if not isinstance(response, dict):
-        raise RuntimeError("Supabase RPC apply_catalog_snapshot_v2 вернул некорректный ответ")
+        raise RuntimeError("Supabase RPC apply_catalog_snapshot_v20 вернул некорректный ответ")
 
     keys = (
         "novels_upserted",
@@ -982,6 +1060,20 @@ def _apply_atomic_catalog_snapshot(
         "stale_fox_deleted",
     )
     return {key: max(0, to_int(response.get(key), 0)) for key in keys}
+
+
+def crm_v20_health() -> dict:
+    if not supabase_ready():
+        return {"supported_sync_schema_versions": [], "crm_snapshot_ready": False}
+    try:
+        result = db_rpc("crm_v20_status", {})
+        if isinstance(result, list):
+            result = result[0] if result else {}
+        if isinstance(result, dict) and result.get("schema_version") == 20:
+            return {"supported_sync_schema_versions": [20], "crm_snapshot_ready": bool(result.get("snapshot_ready"))}
+    except Exception:
+        pass
+    return {"supported_sync_schema_versions": [], "crm_snapshot_ready": False}
 
 
 def run_sync(payload: dict[str, Any]) -> JSONResponse:
@@ -1059,44 +1151,10 @@ def run_sync(payload: dict[str, Any]) -> JSONResponse:
             "snapshot_safety": snapshot_safety,
         }
 
-        if payload.get("full_snapshot") is True:
-            stage = "atomic_snapshot"
-            result.update(_apply_atomic_catalog_snapshot(novels, chapters, fox_rows))
-            _finish_sync_run(
-                sync_id,
-                {
-                    "status": "running",
-                    "novels_count": result["novels_upserted"],
-                    "chapters_count": result["chapters_upserted"],
-                    "fox_count": result["fox_upserted"],
-                    "warnings": warnings[:100],
-                },
-            )
-        else:
-            stage = "novels"
-            if novels:
-                novels_upserted, omitted_novel_columns = _upsert_with_schema_compat(
-                    "novels", novels, "novel_id", batch_size=50
-                )
-                result["novels_upserted"] = novels_upserted
-                if omitted_novel_columns:
-                    warnings.append(_schema_compat_warning("novels", omitted_novel_columns))
-                _finish_sync_run(sync_id, {"status": "running", "novels_count": result["novels_upserted"], "warnings": warnings[:100]})
-
-            stage = "chapters"
-            if chapters:
-                chapters_upserted, omitted_chapter_columns = _upsert_with_schema_compat(
-                    "chapters", chapters, "chapter_id", batch_size=100
-                )
-                result["chapters_upserted"] = chapters_upserted
-                if omitted_chapter_columns:
-                    warnings.append(_schema_compat_warning("chapters", omitted_chapter_columns))
-                _finish_sync_run(sync_id, {"status": "running", "novels_count": result["novels_upserted"], "chapters_count": result["chapters_upserted"], "warnings": warnings[:100]})
-
-            stage = "fox"
-            if fox_rows:
-                result["fox_upserted"] = db_upsert("fox", fox_rows, "name", batch_size=50)
-                _finish_sync_run(sync_id, {"status": "running", "novels_count": result["novels_upserted"], "chapters_count": result["chapters_upserted"], "fox_count": result["fox_upserted"], "warnings": warnings[:100]})
+        stage = "atomic_snapshot"
+        if validation["schema_version"] != 20 or payload.get("full_snapshot") is not True:
+            raise HTTPException(status_code=400, detail="Only a complete schema 20 snapshot is accepted")
+        result.update(_apply_atomic_catalog_snapshot(novels, chapters, fox_rows))
 
         result["warnings_count"] = len(warnings)
         result["warnings"] = warnings[:100]

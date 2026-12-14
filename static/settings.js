@@ -354,7 +354,7 @@
     }
 
     const refreshInterval = currentAppAccess ? 2 * 60 * 1000 : 60 * 1000;
-    const needsRefresh = !viewer.authenticated || currentAuthVersion < 4 || Date.now() - lastRefresh >= refreshInterval;
+    const needsRefresh = !viewer.authenticated || currentAuthVersion < 5 || Date.now() - lastRefresh >= refreshInterval;
     if (!needsRefresh) return false;
 
     authInFlight = true;
@@ -2001,7 +2001,10 @@
     const viewerRole = String((window.ZEFIRKI_VIEWER || {}).role || "guest").toLowerCase();
     const viewerHasSubscription = viewerRole === "traveler" || viewerRole === "keeper";
     const totalKnownChapters = Math.max(Number(translated || 0), Number(chapters || 0));
-    const hasUnreleasedChapters = Number(chapters || 0) > 0 && Number(translated || 0) < Number(chapters || 0);
+    const strictCrm = card.dataset.crmV20 === "true";
+    const hasUnreleasedChapters = strictCrm
+      ? Number(card.dataset.crmOriginalTranslated || 0) < Number(card.dataset.crmOriginalTotal || 0)
+      : Number(chapters || 0) > 0 && Number(translated || 0) < Number(chapters || 0);
     const hasLockedOrPaidChapters = available > 0 && totalKnownChapters > available;
     const hasFutureChapters = available > 0 && (hasUnreleasedChapters || hasLockedOrPaidChapters || projectStatus === "in_progress" || projectStatus === "paused");
     const canBeCompleted = available > 0 && totalKnownChapters > 0 && available >= totalKnownChapters && !hasUnreleasedChapters && projectStatus === "completed";
@@ -2074,7 +2077,7 @@
         visualProgress = 0;
         progressLabel = `0 / ${available}`;
       }
-    } else if (isGiftSubscriptionNovel && !viewerHasSubscription) {
+    } else if (isGiftSubscriptionNovel && !viewerHasSubscription && (!strictCrm || releasedSubscriptionChapters > 0)) {
       // Гость всегда видит 🎁 книгу только в разделе «Подписчикам», даже
       // если в Excel у неё были отмечены бесплатные главы.
       state = "subscription";
@@ -2558,45 +2561,21 @@
   }
 
   function initChapterContentCache() {
-    const page = document.querySelector("[data-chapter-page]");
-    if (!page || page.dataset.isLocked === "true") return;
-
-    const chapterId = page.dataset.chapterId || "";
-    const article = document.querySelector("[data-cache-chapter-content]");
-    const offlineShell = document.querySelector("[data-chapter-offline-copy]");
-    const offlineContent = document.querySelector("[data-chapter-offline-copy-content]");
-    const offlineTime = document.querySelector("[data-chapter-offline-copy-time]");
-    const cachedNote = document.querySelector("[data-chapter-cached-note]");
-    if (!chapterId) return;
-
-    const cache = readJson(STORAGE_KEYS.chapterCache, {});
-    const cached = cache[chapterId];
-    const hasServerContent = Boolean(article && article.textContent && article.textContent.trim().length > 20 && !article.querySelector(".chapter-empty-text"));
-
-    if (hasServerContent && article) {
-      const html = safeCachedChapterHtml(article.innerHTML).trim();
-      if (html.length > 20 && html.length < 650000) {
-        cache[chapterId] = {
-          chapterId,
-          novelId: page.dataset.novelId || "",
-          novelSlug: page.dataset.novelSlug || "",
-          novelTitle: page.dataset.novelTitle || "",
-          chapterTitle: page.dataset.chapterTitle || "",
-          html,
-          savedAt: Date.now(),
-        };
-        writeJson(STORAGE_KEYS.chapterCache, trimChapterCache(cache));
+    // v20: never serve persistent HTML past a subscription or CRM flag change.
+    // History, position and reader preferences remain untouched.
+    try {
+      const prefix = STORAGE_KEYS.chapterCache;
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key === prefix || (key && key.startsWith(prefix + ":"))) localStorage.removeItem(key);
       }
-      return;
-    }
-
-    if (cached && cached.html && offlineShell && offlineContent) {
-      offlineContent.innerHTML = safeCachedChapterHtml(cached.html);
-      if (offlineTime) offlineTime.textContent = cached.savedAt ? formatRelativeTime(cached.savedAt) : "";
-      offlineShell.hidden = false;
-      if (cachedNote) cachedNote.hidden = false;
-      if (article) article.hidden = true;
-    }
+    } catch (_) {}
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted && document.querySelector("[data-chapter-page]")) {
+        document.querySelector("[data-cache-chapter-content]")?.setAttribute("hidden", "");
+        window.location.reload();
+      }
+    });
   }
 
   function initChapterProgress() {

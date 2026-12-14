@@ -10,6 +10,7 @@ from ..cache import cache_stats
 from ..config import settings
 from ..database import db_select, supabase_ready
 from ..security import require_admin_token
+from ..services.sync import crm_v20_health
 
 router = APIRouter()
 SITE_ROOT = Path(__file__).resolve().parents[2]
@@ -48,11 +49,12 @@ def health() -> JSONResponse:
     # The always-on static launcher uses it to wake a sleeping Render Web Service
     # and waits for the real application before navigating the Telegram WebView.
     return JSONResponse(
-        {"status": "ok", "version": settings.app_version},
+        {"status": "ok", "version": settings.app_version, **crm_v20_health()},
         headers={
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET",
             "Access-Control-Allow-Headers": "Accept",
+            "Cache-Control": "no-store",
         },
     )
 

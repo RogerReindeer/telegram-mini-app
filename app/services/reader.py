@@ -17,6 +17,7 @@ from ..utils import (
     to_int,
     today_iso,
 )
+from . import crm_v20
 from .access import (
     access_copy,
     access_paywall_copy,
@@ -751,14 +752,15 @@ def finalize_novel_access_summary(prepared: dict) -> dict:
     # В подарочных 🎁 книгах любая подписка открывает саму книгу и её готовые
     # подписочные главы, поэтому traveler_count сохраняется отдельно.
     has_extras = bool(prepared.get("has_subscription_extras"))
-    if not is_gift and not has_extras:
+    strict = crm_v20.is_v20_context(novel=prepared)
+    if not strict and not is_gift and not has_extras:
         traveler_count = free_count
     prepared["traveler_chapters_count"] = traveler_count
-    prepared["traveler_display_count"] = traveler_count if is_gift or has_extras else free_count
+    prepared["traveler_display_count"] = traveler_count if strict or is_gift or has_extras else free_count
 
     all_free = total > 0 and free_count >= total and not has_extras
     show_free = free_count > 0
-    show_traveler = (is_gift or has_extras) and traveler_count > free_count
+    show_traveler = (strict or is_gift or has_extras) and traveler_count > free_count
     show_keeper = keeper_count > max(free_count, traveler_count)
     boosty_paid_count = max(0, keeper_count - free_count)
 
@@ -776,6 +778,8 @@ def finalize_novel_access_summary(prepared: dict) -> dict:
     # даже если в служебном поле AccessModel осталось старое значение.
     if all_free:
         prepared["access_badge"] = None
+    if strict:
+        prepared["show_access_badge"] = False  # The explicit CRM model is rendered instead.
 
     return prepared
 
@@ -845,6 +849,22 @@ def prepare_chapter_for_access_template(
     item["access_severity"] = decision.severity
     item["required_role"] = decision.required_role
 
+    if crm_v20.is_v20_context(chapter, novel):
+        item.update(
+            is_extra=chapter_is_extra(chapter),
+            toc_date_label="" if decision.allowed else (f"План: {format_toc_date(decision.release_date)}" if decision.release_date else decision.label),
+            toc_date_icon="" if decision.allowed else "🔒",
+            toc_date_class="chapter-access-date-open" if decision.allowed else "chapter-access-date-locked",
+            toc_date_hint=decision.description,
+            toc_access_label="", toc_access_hint=decision.description,
+            toc_access_class=decision.class_name, has_toc_access_label=not decision.allowed,
+            is_boosty_chapter=False, is_subscription_chapter=decision.status == "crm_keeper_required",
+        )
+        for field in list(item):
+            if field.startswith("telegraph_") or field.startswith("_teletype_"):
+                item.pop(field, None)
+        return item
+
     # Для обычной главы показываем дату именно бесплатного релиза.
     # Если FreeReleaseDate отсутствует, но глава доступна по 📜, это не
     # "дата ещё не указана", а постоянная подписочная экстра.
@@ -894,11 +914,12 @@ def build_chapter_display_list_for_access(
     role = clean_value(profile.get("role")) or "guest"
     prepared = []
     for chapter in sort_chapters(chapters):
-        # Rows without any Telegraph content are service/planning rows, not TOC items.
-        if not chapter_has_readable_url(chapter):
+        # v20 may display scheduled metadata, but never a closed source.
+        strict = crm_v20.is_v20_context(chapter, novel)
+        if not strict and not chapter_has_readable_url(chapter):
             continue
         if (
-            chapter.get("is_visible") is not True
+            not strict and chapter.get("is_visible") is not True
             and not novel_is_gift(novel)
             and role != "keeper"
             and not profile.get("has_full_book_access")
@@ -929,6 +950,10 @@ def get_chapter_index_info_for_access(
         for chapter in sort_chapters(chapters)
         if chapter_content_url_for_access(chapter, novel, profile)
     ]
+    if crm_v20.is_v20_context(novel=novel):
+        return {"chapter_index": next((index for index, row in enumerate(available, 1)
+                                       if clean_value(row.get("chapter_id")) == clean_value(current_chapter_id)), 0),
+                "available_chapters": len(available)}
     units = []
     seen_units = set()
     for chapter in available:
@@ -976,7 +1001,7 @@ def get_next_locked_chapter_for_access(
     readable = [
         chapter
         for chapter in sort_chapters(chapters)
-        if chapter_has_readable_url(chapter)
+        if crm_v20.is_v20_context(chapter, novel) or chapter_has_readable_url(chapter)
     ]
     current_index = next(
         (
@@ -1044,7 +1069,7 @@ def cached_source_backed_access_counts(chapters: list[dict], novel: dict) -> dic
     key = f"catalog:library_counts:{novel_id}"
     cached = app_cache.get(key)
     if cached is not None and cached["fingerprint"] == fingerprint:
-        return cached["counts"]
+        return dict(cached["counts"])
     counts = source_backed_access_counts(chapters, novel)
     app_cache.set(key, {"fingerprint": fingerprint, "counts": counts},
                   catalog_cache_ttl(), namespace="catalog")
@@ -1057,7 +1082,7 @@ def source_backed_access_counts_for_profile(
     """Count only genuinely readable chapter rows for the current profile."""
     counts = cached_source_backed_access_counts(chapters, novel)
     role = normalize_required_role(profile.get("role") or "guest")
-    if profile.get("has_full_book_access"):
+    if profile.get("has_full_book_access") and not crm_v20.is_v20_context(novel=novel):
         available = max(
             counts["free_chapters_count"],
             counts["traveler_chapters_count"],
@@ -1069,6 +1094,8 @@ def source_backed_access_counts_for_profile(
         available = counts["traveler_chapters_count"]
     else:
         available = counts["free_chapters_count"]
+    if crm_v20.is_v20_context(novel=novel) and (profile.get("app_access") is False or clean_value(profile.get("role")) not in {"guest", "traveler", "keeper"}):
+        available = 0
     counts["available_chapters_count"] = max(0, available)
     return counts
 
@@ -1114,12 +1141,12 @@ def prepare_library_novels_for_access(
         # Recount real sources, including an empty authoritative snapshot.
         # Partial callers can still use stored counters for omitted novels.
         novel_chapters = grouped_chapters.get(novel_id_text, [])
-        if novel_chapters or complete_chapter_snapshot:
-            prepared["has_subscription_extras"] = any(chapter_is_extra(row) for row in novel_chapters)
+        if novel_chapters or complete_chapter_snapshot or crm_v20.is_v20_context(novel=novel):
+            prepared["has_subscription_extras"] = any(chapter_is_extra(row) and not (crm_v20.is_v20_context(row, novel) and crm_v20.is_mini(novel) and row.get("free_access") is True) for row in novel_chapters)
             recovered = source_backed_access_counts_for_profile(novel_chapters, prepared, profile)
             prepared.update(recovered)
             prepared["released_subscription_chapters_count"] = (
-                recovered["traveler_chapters_count"]
+                (recovered["keeper_chapters_count"] if crm_v20.is_v20_context(novel=novel) else recovered["traveler_chapters_count"])
                 if prepared["is_gift"]
                 else max(
                     0,
@@ -1128,6 +1155,19 @@ def prepare_library_novels_for_access(
                 )
             )
 
+        if crm_v20.is_v20_context(novel=novel):
+            extras = [row for row in novel_chapters if chapter_is_extra(row)]
+            available_extras = sum(decide_chapter_access(row, novel, profile).allowed for row in extras)
+            model = "🧲 Mini" if crm_v20.is_mini(novel) else {
+                "gradual": "🌱 Постепенно бесплатно", "locked": "🔒 Частичный доступ", "gift": "🎁 По подписке"
+            }.get(novel.get("publication_model"), "Доступ уточняется")
+            limit = novel.get("free_limit")
+            prepared["crm_access_summary"] = f"{model} · Бесплатный предел: {limit if limit is not None else 'уточняется'} · Вам доступно: {prepared['available_chapters_count']}"
+            if extras:
+                prepared["crm_access_summary"] += f" · 🎁 Экстры: {available_extras}/{len(extras)}"
+            prepared["crm_original_count"] = novel.get("translated_original_chapters")
+            prepared["crm_publication_rows_count"] = len(novel_chapters)
+            prepared["crm_extras_count"] = len(extras)
         prepared["viewer_has_book_access"] = can_view_novel_for_profile(novel, profile)
         prepared["viewer_has_full_book_access"] = bool(profile.get("has_full_book_access"))
         finalize_novel_access_summary(prepared)

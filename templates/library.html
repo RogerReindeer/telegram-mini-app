@@ -225,7 +225,10 @@
                 data-sort-order="{{ novel.sort_order or novel.id }}"
                 data-status="{{ novel.translation_status or 'in_progress' }}"
                 data-status-label="{{ novel.translation_status_label or 'Переводится' }}"
-                data-chapters="{{ novel.display_chapters_count or novel.total_chapters or 0 }}"
+                data-chapters="{{ novel.crm_publication_rows_count if novel.crm_publication_rows_count is defined else (novel.display_chapters_count or novel.total_chapters or 0) }}"
+                data-crm-v20="{{ 'true' if novel.crm_access_summary else 'false' }}"
+                data-crm-original-translated="{{ novel.crm_original_count if novel.crm_original_count is defined and novel.crm_original_count is not none else 0 }}"
+                data-crm-original-total="{{ novel.total_chapters or 0 }}"
                 data-translated-chapters="{{ novel.translated_chapters or 0 }}"
                 data-available-chapters="{{ novel.available_chapters_count or 0 }}"
                 data-free-chapters="{{ novel.free_chapters_count or 0 }}"
@@ -310,10 +313,11 @@
                       📜 {{ novel.keeper_chapters_count or 0 }}
                     </span>
                     <span class="library-access-count library-access-translated" title="{% if novel.translation_status == 'completed' %}Перевод завершён{% else %}Переведённые главы из общего количества{% endif %}">
-                      {% if novel.translation_status == 'completed' %}✅{{ novel.display_chapters_count or novel.total_chapters or novel.translated_chapters or 0 }}{% else %}🕘 {{ novel.translated_chapters or 0 }} из {{ novel.display_chapters_count or novel.total_chapters or 0 }}{% endif %}
+                      {% if novel.crm_original_count is defined and novel.crm_original_count is not none %}🕘 {{ novel.crm_original_count }} из {{ novel.total_chapters or 0 }}{% elif novel.translation_status == 'completed' %}✅{{ novel.display_chapters_count or novel.total_chapters or novel.translated_chapters or 0 }}{% else %}🕘 {{ novel.translated_chapters or 0 }} из {{ novel.display_chapters_count or novel.total_chapters or 0 }}{% endif %}
                     </span>
                   </div>
 
+                  {% if novel.crm_access_summary %}<div class="crm-access-summary">{{ novel.crm_access_summary }}</div>{% endif %}
                   <div class="library-progress-row" data-card-progress-row hidden>
                     <span class="library-progress-track">
                       <span class="library-progress-fill" data-card-progress-fill></span>

@@ -430,10 +430,11 @@ html[data-app-reader-theme="sepia"] body.ui-v265.page-chapter {
   color: var(--reader-text-color) !important;
 }
 html.tg-app-fullscreen {
-  --app-safe-top: max(env(safe-area-inset-top,0px),var(--tg-app-safe-top,0px));
-  --app-safe-bottom: max(env(safe-area-inset-bottom,0px),var(--tg-app-safe-bottom,0px));
-  --app-safe-left: max(env(safe-area-inset-left,0px),var(--tg-app-safe-left,0px));
-  --app-safe-right: max(env(safe-area-inset-right,0px),var(--tg-app-safe-right,0px));
+  --app-native-safe-top: max(env(safe-area-inset-top,0px), var(--tg-app-safe-top,0px), calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)));
+  --app-safe-top: var(--app-native-safe-top);
+  --app-safe-bottom: max(env(safe-area-inset-bottom,0px),var(--tg-app-safe-bottom,0px),calc(var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px)));
+  --app-safe-left: max(env(safe-area-inset-left,0px),var(--tg-app-safe-left,0px),calc(var(--tg-safe-area-inset-left,0px) + var(--tg-content-safe-area-inset-left,0px)));
+  --app-safe-right: max(env(safe-area-inset-right,0px),var(--tg-app-safe-right,0px),calc(var(--tg-safe-area-inset-right,0px) + var(--tg-content-safe-area-inset-right,0px)));
 }
 html.tg-app-fullscreen body:not(.page-admin) {
   padding-top: var(--app-safe-top) !important;
@@ -585,4 +586,35 @@ html.tg-app-fullscreen body.ui-v265.page-chapter .chapter-scroll-progress {
 body.ui-v264.ui-v265.page-novel .novel-toc-hero :is(.novel-toc-facts,.novel-toc-reading-progress,.novel-toc-access-summary,.novel-toc-status-line) {
   border: 0 !important;
   box-shadow: none !important;
+}
+
+/* CRM v20: concise model and actual access metadata, no new frames. */
+.crm-access-summary { font-size: .78rem; opacity: .84; line-height: 1.45; margin: .35rem 0; overflow-wrap: anywhere; }
+
+/* iOS fullscreen: native Close and menu remain above the WebView.
+   Protect the camera, status bar and both controls even before inset events. */
+html.tg-app-ios-fullscreen {
+  --app-safe-top: max(96px, var(--app-native-safe-top));
+}
+@media (orientation: landscape) {
+  html.tg-app-ios-fullscreen { --app-safe-top: max(64px, var(--app-native-safe-top)); }
+}
+html.tg-app-ios-fullscreen body:not(.page-admin) {
+  padding-top: calc(var(--app-safe-top) + 5px) !important;
+}
+html.tg-app-ios-fullscreen body.page-chapter::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--app-safe-top);
+  background: var(--reader-page-bg);
+  z-index: 79;
+  pointer-events: none;
+}
+html.tg-app-ios-fullscreen body.ui-v264.ui-v265.page-chapter .reader-top-toolbar {
+  top: calc(var(--app-safe-top) + 5px) !important;
+}
+html.tg-app-ios-fullscreen body.ui-v265.page-chapter .chapter-scroll-progress {
+  top: var(--app-safe-top) !important;
+  height: 3px !important;
 }

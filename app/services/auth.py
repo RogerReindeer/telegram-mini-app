@@ -141,8 +141,8 @@ def make_session_token(viewer: dict[str, Any]) -> str:
         "role": str(viewer.get("role") or "guest"),
         "app_access": bool(viewer.get("app_access")),
         "app_access_source": str(viewer.get("app_access_source") or ""),
-        "auth_version": 4,
-        "exp": int(time.time()) + AUTH_SESSION_TTL_SECONDS,
+        "auth_version": 5,
+        "exp": min(int(time.time()) + AUTH_SESSION_TTL_SECONDS, int(viewer.get("access_valid_until") or (time.time() + AUTH_SESSION_TTL_SECONDS))),
     }
     body = b64url_encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     signature = b64url_encode(hmac.new(SESSION_SECRET, body.encode("ascii"), hashlib.sha256).digest())
@@ -160,9 +160,9 @@ def parse_session_token(token: str) -> dict[str, Any] | None:
         payload = json.loads(b64url_decode(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if not isinstance(payload, dict) or payload.get("auth_version") != 4:
+    if not isinstance(payload, dict) or payload.get("auth_version") != 5:
         return None
-    if int(payload.get("exp") or 0) < int(time.time()):
+    if int(payload.get("exp") or 0) <= int(time.time()):
         return None
     role = str(payload.get("role") or "guest")
     if role not in ROLE_RANK:
@@ -706,7 +706,11 @@ def resolve_access_profile(
         "novel_id": novel_id,
         "checked_at": utc_now().isoformat(),
     }
-    _membership_cache[int(user_id)] = (now_ts + MEMBERSHIP_CACHE_SECONDS, dict(profile))
+    expiries = [expiry.timestamp() for row in profile["subscriptions"]
+                if (expiry := parse_iso_datetime(row.get("expires_at"))) is not None]
+    valid_until = min(expiries, default=now_ts + AUTH_SESSION_TTL_SECONDS)
+    profile["access_valid_until"] = int(valid_until)
+    _membership_cache[int(user_id)] = (min(now_ts + MEMBERSHIP_CACHE_SECONDS, valid_until), dict(profile))
     return profile
 
 
@@ -812,5 +816,6 @@ def authenticate_telegram_viewer(init_data: str, force_refresh: bool = True) -> 
         "role": clean_value(profile.get("role")) or "guest",
         "app_access": bool(profile.get("app_access")),
         "app_access_source": clean_value(profile.get("app_access_source")),
-        "auth_version": 4,
+        "access_valid_until": profile.get("access_valid_until"),
+        "auth_version": 5,
     }
