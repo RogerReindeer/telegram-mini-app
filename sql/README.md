@@ -27,3 +27,10 @@ performing multiple independent REST writes.
 `004_security_analytics_hardening.sql` removes the duplicate analytics trigger,
 repairs derived analytics counters, closes legacy public objects, adds missing
 primary keys and foreign-key indexes, and removes known duplicate indexes.
+
+`009_chapter_extras.sql` (v265): apply before deploying v265. Adds the boolean
+`chapters.is_extra` and creates the atomic `apply_catalog_snapshot_v2` RPC.
+The previous RPC is retained for rollback compatibility. Then run a full CRM
+sync with Chapters.IsExtra and the new date fields. Existing rows default to
+false until the CRM marks them. No read history, subscriptions, or entitlements
+are deleted by the migration.

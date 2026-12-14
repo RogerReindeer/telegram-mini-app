@@ -417,3 +417,172 @@ body.ui-v264.page-chapter .chapter-content-shell-preview .chapter-locked-card {
     padding-inline-end: calc(max(12px,env(safe-area-inset-right)) + 58px) !important;
   }
 }
+
+/* v265 — edge-to-edge iOS layout, top reader toolbar and borderless book pages. */
+html[data-app-reader-theme="dark"] body.ui-v265.page-chapter {
+  background: var(--reader-page-bg,#20150f) !important;
+  color: var(--reader-text-color,#f5e9dd) !important;
+}
+html[data-app-reader-theme="cream"] body.ui-v265.page-chapter,
+html[data-app-reader-theme="white"] body.ui-v265.page-chapter,
+html[data-app-reader-theme="sepia"] body.ui-v265.page-chapter {
+  background: var(--reader-page-bg) !important;
+  color: var(--reader-text-color) !important;
+}
+html.tg-app-fullscreen {
+  --app-safe-top: max(env(safe-area-inset-top,0px),var(--tg-app-safe-top,0px));
+  --app-safe-bottom: max(env(safe-area-inset-bottom,0px),var(--tg-app-safe-bottom,0px));
+  --app-safe-left: max(env(safe-area-inset-left,0px),var(--tg-app-safe-left,0px));
+  --app-safe-right: max(env(safe-area-inset-right,0px),var(--tg-app-safe-right,0px));
+}
+html.tg-app-fullscreen body:not(.page-admin) {
+  padding-top: var(--app-safe-top) !important;
+  padding-left: var(--app-safe-left) !important;
+  padding-right: var(--app-safe-right) !important;
+  padding-bottom: var(--app-safe-bottom) !important;
+}
+html.tg-app-fullscreen body .zb-global-settings-button {
+  bottom: calc(12px + var(--app-safe-bottom)) !important;
+}
+html.tg-app-fullscreen body :is(.zb-settings-sheet,.library-filter-sheet) {
+  max-height: calc(100dvh - var(--app-safe-top) - var(--app-safe-bottom)) !important;
+  padding-bottom: max(12px,var(--app-safe-bottom)) !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-layout {
+  box-sizing: border-box !important;
+  padding-inline: clamp(10px,3vw,28px) !important;
+  padding-bottom: calc(24px + max(env(safe-area-inset-bottom),var(--tg-app-safe-bottom,0px))) !important;
+  overflow: visible !important;
+  background: transparent !important;
+  color: var(--reader-text-color) !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-content-shell {
+  max-width: 100% !important;
+  margin-top: 12px !important;
+  border: 0 !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-content:not(.chapter-locked-card) {
+  background: var(--reader-bg) !important;
+  color: var(--reader-text-color) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 12px !important;
+  padding: clamp(12px,3.8vw,30px) !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-content:not(.chapter-locked-card) :is(p,li,blockquote,span,em,i,b,strong,h1,h2,h3,h4,h5,h6,figcaption) {
+  color: var(--reader-text-color) !important;
+  opacity: 1 !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-content:not(.chapter-locked-card) a {
+  color: var(--reader-link-color) !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-header {
+  color: var(--reader-text-color) !important;
+  margin-top: 15px !important;
+}
+body.ui-v264.ui-v265.page-chapter .chapter-subtitle .meta-pill {
+  background: color-mix(in srgb,var(--reader-text-color) 9%,var(--reader-bg)) !important;
+  border: 0 !important;
+  color: var(--reader-text-color) !important;
+}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar {
+  position: sticky !important;
+  inset: auto !important;
+  top: var(--app-safe-top,0px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  z-index: 80 !important;
+  display: grid !important;
+  grid-template-columns: repeat(4,minmax(0,1fr)) !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  gap: 7px !important;
+  padding: 6px !important;
+  margin: 0 auto 12px !important;
+  border-radius: 13px !important;
+  background: #2b211b !important;
+  border: 0 !important;
+  box-shadow: 0 3px 12px rgba(0,0,0,.12) !important;
+  transform: none !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  backdrop-filter: none !important;
+}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar > .reader-floating-button {
+  position: static !important;
+  inset: auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 9px !important;
+  border: 1px solid #554339 !important;
+  background: #372b23 !important;
+  color: #fff3e8 !important;
+  box-shadow: none !important;
+  font-size: 23px !important;
+  line-height: 1 !important;
+  opacity: 1 !important;
+}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar > .reader-floating-button.is-primary {
+  background: var(--accent,#ff6a00) !important;
+  border-color: var(--accent,#ff6a00) !important;
+  color: #fff !important;
+}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar > .reader-floating-button[aria-disabled="true"] {
+  opacity: .38 !important;
+  cursor: default !important;
+  pointer-events: none !important;
+}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar > .reader-settings-docked { font-size: 19px !important; }
+body.ui-v264.ui-v265.page-chapter .reader-controls-visibility-toggle { display: none !important; }
+body.ui-v264.ui-v265.page-novel :is(.novel-toc-hero,.novel-description-card,.character-card,.chapters-section-v2,.chapter-list-v2,.novel-subscription-toc-shell,.novel-toc-summary,.novel-toc-tags-full,.novel-toc-progress,.novel-toc-meta) {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+body.ui-v264.ui-v265.page-novel .novel-toc-hero :is(.novel-toc-summary,.novel-toc-tags,.novel-toc-progress,.novel-toc-meta,.novel-progress-v2,.novel-toc-status-row) {
+  border: 0 !important;
+}
+body.ui-v264.ui-v265.page-novel .chapter-row-v2 {
+  border: 0 !important;
+  box-shadow: none !important;
+  display: grid !important;
+  grid-template-columns: minmax(0,1fr) auto !important;
+  padding-inline: 12px !important;
+}
+body.ui-v264.ui-v265.page-novel .chapter-row-v2.chapter-row-read:not(.chapter-row-current) {
+  background: color-mix(in srgb,#41965f 8%,var(--ui264-surface)) !important;
+}
+body.ui-v264.ui-v265.page-novel .chapter-row-v2.chapter-row-current {
+  background: color-mix(in srgb,var(--accent) 15%,var(--ui264-surface)) !important;
+}
+body.ui-v264.ui-v265.page-novel .chapter-row-v2[hidden],
+body.ui-v264.ui-v265.page-novel [data-description-extra][hidden] { display: none !important; }
+body.ui-v264.ui-v265.page-novel .chapter-row-main { min-width: 0 !important; width: auto !important; }
+body.ui-v264.ui-v265.page-novel .chapter-extra-marker { margin-inline-end: 4px; }
+body.ui-v264.ui-v265.page-novel .chapter-section-top-v2 { border: 0 !important; box-shadow: none !important; }
+body.ui-v264.ui-v265.page-novel [data-description-extra] { display: grid !important; gap: 12px !important; margin-top: 14px; }
+body.ui-v264.ui-v265.page-novel .novel-description-card .character-card {
+  background: transparent !important;
+  padding: 4px 0 !important;
+  margin: 0 !important;
+}
+body.ui-v264.ui-v265.page-novel .volume-header-v2 { border: 0 !important; box-shadow: none !important; }
+html.tg-app-fullscreen body.ui-v265.page-chapter .chapter-scroll-progress {
+  top: var(--app-safe-top) !important;
+  left: var(--app-safe-left) !important;
+  right: var(--app-safe-right) !important;
+}
+body.ui-v264.ui-v265.page-novel .novel-toc-hero :is(.novel-toc-facts,.novel-toc-reading-progress,.novel-toc-access-summary,.novel-toc-status-line) {
+  border: 0 !important;
+  box-shadow: none !important;
+}

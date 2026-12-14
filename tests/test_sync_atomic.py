@@ -30,7 +30,7 @@ def test_atomic_snapshot_uses_single_rpc_and_strips_private_keys(monkeypatch):
         [{"name": "fox", "url": "https://example.test/fox.png"}],
     )
     assert len(calls) == 1
-    assert calls[0][0] == "apply_catalog_snapshot"
+    assert calls[0][0] == "apply_catalog_snapshot_v2"
     assert calls[0][1]["p_novels"] == [{"novel_id": 1}]
     assert result["stale_novels_deleted"] == 3
 

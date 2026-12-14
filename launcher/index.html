@@ -68,6 +68,7 @@
       const loader = document.getElementById("loader");
       const themeColor = document.getElementById("themeColor");
       let runId = 0;
+      let iosFullscreenRequested = false;
 
       function applyTheme() {
         try {
@@ -78,7 +79,12 @@
           themeColor.setAttribute("content", dark ? "#100d0b" : "#fff8f3");
           if (tg) {
             tg.ready();
-            if (typeof tg.expand === "function") tg.expand();
+            if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand();
+            if (!iosFullscreenRequested && tg.platform === "ios" && typeof tg.requestFullscreen === "function"
+                && (!tg.isVersionAtLeast || tg.isVersionAtLeast("8.0"))) {
+              iosFullscreenRequested = true;
+              if (!tg.isFullscreen) tg.requestFullscreen();
+            }
             const accent = tg.themeParams && tg.themeParams.button_color;
             if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
               document.documentElement.style.setProperty("--loader-accent", accent);

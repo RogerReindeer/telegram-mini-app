@@ -29,6 +29,7 @@
     html[data-launch-theme="dark"] [data-gate-view="loading"] > span { border-color: rgba(255, 145, 65, .18); border-top-color: #ff8128; }
     @media (prefers-reduced-motion: reduce) { [data-gate-view="loading"] > span { animation-duration: 1.8s; } }
   </style>
+  <link rel="stylesheet" href="{{ static_url('reader-polish.css') }}" />
 </head>
 <body class="page-access-gate" data-app-access-gate>
   {% set gate_fox = fox.fox_sitting_front or fox.fox_heart or fox.fox_pic or fox.fox_peek_right or fox.fox_side %}
@@ -70,6 +71,7 @@
   </main>
   <noscript><style>[data-gate-view="loading"] { display: none !important; }</style><p>Откройте читалку через Telegram с включённым JavaScript.</p></noscript>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="{{ static_url('app-appearance.js') }}"></script>
   <script>window.ZEFIRKI_FOX = {{ fox | tojson }}; window.ZEFIRKI_VIEWER = {{ viewer | tojson }};</script>
   <script src="{{ static_url('settings.js') }}"></script>
   <script src="{{ static_url('settings-panel.js') }}"></script>

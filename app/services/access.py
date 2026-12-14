@@ -364,12 +364,23 @@ def apply_novel_status_access_boundaries(chapters: list[dict], novel: dict) -> l
     # row-count fallback: 12-1 means 13 rows, 1 means one row.
     traveler_declared = traveler_count or novel_status_boundary_count_hint(traveler_boundary)
     keeper_declared = keeper_count or novel_status_boundary_count_hint(keeper_boundary)
-    traveler_ids = resolve_novel_status_access_ids(
-        chapter_rows, traveler_boundary, traveler_declared
-    )
-    keeper_ids = resolve_novel_status_access_ids(
-        chapter_rows, keeper_boundary, keeper_declared
-    )
+    # Extra releases can be non-contiguous (e.g. main chapter 10 + extra 80).
+    # Never use the combined subscription count as the ordinal of a normal
+    # chapter: doing so would accidentally open the next ordinary chapter.
+    extras = [row for row in chapter_rows if chapter_is_extra(row)]
+    if extras:
+        normal_rows = [row for row in chapter_rows if not chapter_is_extra(row)]
+        traveler_extras = sum(bool(chapter_extra_access_url(row, "traveler")) for row in extras)
+        keeper_extras = sum(bool(chapter_extra_access_url(row, "keeper")) for row in extras)
+        traveler_without_extras = max(0, traveler_count - traveler_extras)
+        normal_traveler = (traveler_without_extras if is_gift else
+                           min(traveler_without_extras, _novel_access_count(novel, "free_chapters_count", "free_chapters")))
+        normal_keeper = max(normal_traveler, keeper_count - keeper_extras)
+        traveler_ids = resolve_novel_status_access_ids(normal_rows, "", normal_traveler)
+        keeper_ids = resolve_novel_status_access_ids(normal_rows, "", normal_keeper)
+    else:
+        traveler_ids = resolve_novel_status_access_ids(chapter_rows, traveler_boundary, traveler_declared)
+        keeper_ids = resolve_novel_status_access_ids(chapter_rows, keeper_boundary, keeper_declared)
 
     # Preserve positive flags from a successful schema-19 sync. False flags are
     # not authoritative because they are exactly what stale snapshots produced.
@@ -392,6 +403,9 @@ def apply_novel_status_access_boundaries(chapters: list[dict], novel: dict) -> l
         chapter_id = clean_value(prepared.get("chapter_id") or prepared.get("id"))
         traveler_allowed = bool(chapter_id and chapter_id in traveler_ids)
         keeper_allowed = bool(chapter_id and chapter_id in keeper_ids)
+        if chapter_is_extra(prepared):
+            traveler_allowed = bool(chapter_extra_access_url(prepared, "traveler"))
+            keeper_allowed = bool(chapter_extra_access_url(prepared, "keeper"))
         if keeper_allowed and not traveler_allowed:
             keeper_order += 1
 
@@ -419,12 +433,36 @@ def _access_field_present(chapter: dict, role: str) -> bool:
     return field_key in chapter
 
 
+def chapter_is_extra(chapter: dict) -> bool:
+    return to_bool(chapter.get("is_extra"), False)
+
+
+def chapter_extra_access_url(chapter: dict, role: str) -> str:
+    """Extras never become public. The main release opens both paid tiers."""
+    if role not in {"traveler", "keeper"} or not chapter_is_translated(chapter):
+        return ""
+    main = clean_value(chapter.get("free_release_date"))
+    early = clean_value(chapter.get("premium_release_date"))
+    if main or early:
+        allowed = bool(main and is_date_open(main))
+        if role == "keeper":
+            allowed = allowed or bool(early and is_date_open(early))
+    else:
+        # Only explicit flags, not inferred novel-level ranges, release undated extras.
+        allowed = to_bool(chapter.get("traveler_access"), False)
+        if role == "keeper":
+            allowed = allowed or to_bool(chapter.get("keeper_access"), False)
+    return (chapter_premium_url(chapter) or chapter_public_url(chapter)) if allowed else ""
+
+
 def chapter_traveler_access_enabled(chapter: dict, novel: dict | None = None) -> bool:
     """Resolve the 🌱 boundary with safe recovery for an incomplete deployment.
 
     A per-request effective snapshot is authoritative for both true and false
     values.  Raw database rows may still recover from the NovelStatus endpoint.
     """
+    if chapter_is_extra(chapter):
+        return bool(chapter_extra_access_url(chapter, "traveler"))
     if _has_explicit_novel_status_marker(chapter, "traveler"):
         return to_bool(chapter.get("traveler_access"), False)
     if to_bool(chapter.get("traveler_access"), False):
@@ -442,6 +480,8 @@ def chapter_traveler_access_enabled(chapter: dict, novel: dict | None = None) ->
 
 def chapter_traveler_url(chapter: dict, novel: dict | None = None) -> str:
     """Return the source opened by the 🌱 NovelStatus boundary."""
+    if chapter_is_extra(chapter):
+        return chapter_extra_access_url(chapter, "traveler")
     if not chapter_traveler_access_enabled(chapter, novel):
         return ""
     return chapter_public_url(chapter) or chapter_premium_url(chapter)
@@ -457,7 +497,7 @@ def chapter_guest_free_url(chapter: dict, novel: dict | None = None) -> str:
 
     Gift novels remain subscription-only regardless of ``FreeReleaseDate``.
     """
-    if novel_is_gift(novel or {}):
+    if chapter_is_extra(chapter) or novel_is_gift(novel or {}):
         return ""
 
     traveler_url = chapter_traveler_url(chapter, novel)
@@ -478,6 +518,8 @@ def chapter_public_ready(chapter: dict, novel: dict | None = None) -> bool:
 
 def chapter_keeper_access_enabled(chapter: dict, novel: dict | None = None) -> bool:
     """Resolve the 📜 boundary, with Keeper inheriting the full 🌱 range."""
+    if chapter_is_extra(chapter):
+        return bool(chapter_extra_access_url(chapter, "keeper"))
     if chapter_traveler_access_enabled(chapter, novel):
         return True
     if _has_explicit_novel_status_marker(chapter, "keeper"):
@@ -499,6 +541,8 @@ def chapter_keeper_access_enabled(chapter: dict, novel: dict | None = None) -> b
 
 
 def chapter_keeper_url(chapter: dict, novel: dict | None = None) -> str:
+    if chapter_is_extra(chapter):
+        return chapter_extra_access_url(chapter, "keeper")
     if not chapter_keeper_access_enabled(chapter, novel):
         return ""
     if chapter_traveler_access_enabled(chapter, novel):
@@ -513,6 +557,8 @@ def chapter_premium_ready(chapter: dict, novel: dict | None = None) -> bool:
 def chapter_subscription_url(
     chapter: dict, viewer_role: str = "traveler", novel: dict | None = None
 ) -> str:
+    if chapter_is_extra(chapter):
+        return chapter_extra_access_url(chapter, clean_value(viewer_role).lower())
     if clean_value(viewer_role).lower() == "keeper":
         return chapter_keeper_url(chapter, novel)
     return chapter_traveler_url(chapter, novel)
@@ -530,6 +576,8 @@ def chapter_content_url_for_role(
     """Legacy helper kept for older code paths."""
     if chapter.get("is_visible") is not True:
         return ""
+    if chapter_is_extra(chapter):
+        return chapter_extra_access_url(chapter, clean_value(viewer_role).lower())
     if clean_value(viewer_role).lower() == "keeper":
         return chapter_keeper_url(chapter, novel)
     return chapter_traveler_url(chapter, novel)
@@ -585,6 +633,19 @@ def enrich_access_decision(decision: AccessDecision, chapter: dict, novel: dict,
         description = description or "Можно читать полностью."
         primary_action = primary_action or "read"
         severity = "open"
+    elif status == "extra_subscription_required":
+        title = "Экстра доступна по подписке"
+        description = "Эту дополнительную главу можно прочитать с любой активной подпиской на Boosty. В свободный доступ она не выйдет."
+        primary_action, severity = "choose_subscription", "subscription"
+    elif status == "extra_early_access":
+        title = "Экстра уже доступна 📜 «Хранителям свитков»"
+        description = (f"Для 🌱 «Странствующих читателей» она откроется {release_label}." if release_label
+                       else "Для 🌱 «Странствующих читателей» она откроется после основного релиза.")
+        primary_action, severity = "upgrade_keeper", "subscription"
+    elif status == "extra_scheduled":
+        title = "Экстра пока закрыта"
+        description = f"Откроется по подписке {release_label}." if release_label else "Дополнительная глава ещё не вышла."
+        primary_action, severity = "wait", "scheduled"
     elif status == "book_access_denied":
         title = title or "Нужен уровень поддержки"
         description = description or (
@@ -714,7 +775,7 @@ def access_paywall_copy(
 
     buy_traveler = (
         decision.primary_action in {"buy_traveler", "choose_subscription"}
-        and is_gift_novel
+        and (is_gift_novel or decision.status == "extra_subscription_required")
     )
     upgrade_keeper = decision.primary_action == "upgrade_keeper"
     can_refresh = decision.status in {
@@ -731,7 +792,7 @@ def access_paywall_copy(
         and viewer_rank < role_rank("traveler")
     )
     show_keeper_purchase = (
-        (upgrade_keeper or is_gift_subscription_gate)
+        (upgrade_keeper or is_gift_subscription_gate or decision.status == "extra_subscription_required")
         and viewer_rank < role_rank("keeper")
     )
     traveler_already_owned = viewer_rank >= role_rank("traveler")
@@ -756,7 +817,16 @@ def access_paywall_copy(
     paywall_description = decision.description
     paywall_action_hint = decision.action_hint
 
-    if is_gift_subscription_gate:
+    if decision.status == "extra_subscription_required":
+        unlock_button_label = "Поддержать канал"
+        panel_title = "Выберите уровень поддержки"
+        panel_description = "Оба уровня подписки открывают эту экстру."
+    elif decision.status == "extra_early_access":
+        unlock_button_label = "Присоединиться к 📜 «Хранителям свитков»"
+        direct_purchase_role = "keeper"
+        panel_title = "📜 «Хранитель свитков»"
+        panel_description = "Ранний доступ к этой экстре."
+    elif is_gift_subscription_gate:
         unlock_button_label = "Поддержать канал"
         panel_title = "Выберите уровень поддержки"
         panel_description = (
@@ -837,7 +907,7 @@ def access_paywall_copy(
         "panel_description": panel_description,
         "traveler_option_title": "🌱 «Странствующий читатель»",
         "traveler_option_description": (
-            "Доступ к закрытым новеллам и историям канала."
+            "Доступ к закрытым новеллам и выпущенным экстрам."
         ),
         "keeper_option_title": "📜 «Хранитель свитков»",
         "keeper_option_description": (
@@ -991,6 +1061,27 @@ def _decide_chapter_access_raw(chapter: dict, novel: dict, profile: dict[str, An
     keeper_url = chapter_keeper_url(chapter, novel)
     traveler_date = _scheduled_date_for_role(chapter, "traveler")
     keeper_date = _scheduled_date_for_role(chapter, "keeper")
+
+    if chapter_is_extra(chapter):
+        if role in {"traveler", "keeper"}:
+            url = keeper_url if role == "keeper" else traveler_url
+            if url:
+                return AccessDecision(allowed=True, status="subscription_open", url=url,
+                    label="Открыта", class_name="chapter-access-subscription",
+                    reason="extra_subscription", required_role="traveler", viewer_role=role)
+        if traveler_url:
+            return AccessDecision(allowed=False, status="extra_subscription_required",
+                label="По подписке", class_name="chapter-access-locked",
+                reason="extra_requires_subscription", required_role="traveler", viewer_role=role)
+        if keeper_url and role != "keeper":
+            return AccessDecision(allowed=False, status="extra_early_access",
+                label="Доступ по 📜", class_name="chapter-access-locked",
+                reason="extra_keeper_early_access", required_role="keeper", viewer_role=role,
+                release_date=traveler_date)
+        return AccessDecision(allowed=False, status="extra_scheduled",
+            label="Пока закрыта", class_name="chapter-access-locked",
+            reason="extra_not_released", required_role="traveler", viewer_role=role,
+            release_date=keeper_date if role == "keeper" else traveler_date)
 
     # В 🎁-новелле гостю продаётся только тот уровень, который открывает
     # выбранную главу: 🌱 для основного диапазона, 📜 для ранней Keeper-главы.

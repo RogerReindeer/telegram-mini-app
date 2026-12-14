@@ -22,7 +22,8 @@
   }
   function applySystemThemeAndAccent() {
     const settings = readSettings();
-    const resolved = resolveTheme(settings);
+    const resolved = window.ZEFIRKI_APPEARANCE?.siteTheme(settings) || resolveTheme(settings);
+    window.ZEFIRKI_APPEARANCE?.apply(settings);
     document.body.dataset.siteTheme = resolved;
     document.body.dataset.resolvedTheme = resolved;
     document.body.dataset.siteThemeChoice = settings.siteTheme || "system";
@@ -825,8 +826,12 @@
 
     const previousUrl = element.dataset.previousUrl || '';
     const nextUrl = element.dataset.nextUrl || '';
-    previous.hidden = !previousUrl;
-    next.hidden = !nextUrl;
+    previous.hidden = false;
+    next.hidden = false;
+    previous.setAttribute("aria-disabled", String(!previousUrl));
+    next.setAttribute("aria-disabled", String(!nextUrl));
+    previous.tabIndex = previousUrl ? 0 : -1;
+    next.tabIndex = nextUrl ? 0 : -1;
     if (previousUrl) previous.href = previousUrl;
     else previous.removeAttribute('href');
     if (nextUrl) next.href = nextUrl;
@@ -1180,7 +1185,7 @@
       if (!target || !target.closest) return;
       if (target.closest("a, button, input, select, textarea, summary, [role='button'], .settings-overlay, .zb-settings-sheet, .reader-quick-settings, [data-toc-floating-controls], [data-reader-floating-controls], [data-toc-controls-toggle], [data-reader-controls-visibility-toggle]")) return;
       if (document.body.classList.contains("page-novel") && qs("[data-toc-floating-controls]")) applyTocHidden(true);
-      if (document.body.classList.contains("page-chapter") && qs("[data-reader-floating-controls]")) applyReaderHidden(true);
+      // The four-button top toolbar must remain accessible while reading.
     }, false);
   }
   function initV156() { initFloatingTocControls(); initReaderEmptySpaceCollapse(); initEmptySpaceCollapse(); }

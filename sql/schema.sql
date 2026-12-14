@@ -131,6 +131,7 @@ alter table public.chapters add column if not exists part_no integer;
 alter table public.chapters add column if not exists chapter_title text;
 alter table public.chapters add column if not exists planned_translation_date date;
 alter table public.chapters add column if not exists translation_date date;
+alter table public.chapters add column if not exists is_extra boolean not null default false;
 alter table public.chapters add column if not exists free_release_date date;
 alter table public.chapters add column if not exists premium_release_date date;
 alter table public.chapters add column if not exists prepared_platforms text;

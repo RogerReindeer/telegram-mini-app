@@ -17,6 +17,7 @@ from ..cache import cache_stats
 from ..database import db_select, supabase_ready
 from .catalog import adapt_chapter_from_db, adapt_novel_from_db, get_all_chapters, get_all_novels, get_fox
 from .sync import parse_date
+from .access import chapter_is_extra
 from ..utils import chapter_id_matches_parts, normalize_part_no_for_storage
 
 ALLOWED_CONTENT_HOSTS = {
@@ -175,14 +176,14 @@ def build_content_audit() -> dict[str, Any]:
             _add_problem(problems, severity="warning", code="chapter_without_known_novel", message="Глава ссылается на неизвестную новеллу.", novel_id=novel_id, chapter_id=chapter_id)
         if has_any_url and not translation_date:
             _add_problem(problems, severity="warning", code="url_without_translation_date", message="Есть Telegraph/Teletype URL, но нет TranslationDate.", novel_id=novel_id, chapter_id=chapter_id, field="translation_date")
-        if free_date and not free_url:
-            _add_problem(problems, severity="warning", code="free_date_without_free_url", message="Есть FreeReleaseDate, но нет TelegraphFreeURL.", novel_id=novel_id, chapter_id=chapter_id, field="telegraph_free_url")
+        if free_date and not (free_url or (chapter_is_extra(chapter) and premium_url)):
+            _add_problem(problems, severity="warning", code="free_date_without_free_url", message="Есть MainReleaseDate, но нет источника основного релиза.", novel_id=novel_id, chapter_id=chapter_id, field="telegraph_free_url")
         if premium_date and not premium_url and not free_url:
-            _add_problem(problems, severity="warning", code="premium_date_without_content_url", message="Есть PremiumReleaseDate, но нет URL главы.", novel_id=novel_id, chapter_id=chapter_id, field="telegraph_premium_url")
-        if free_url and not free_date:
-            _add_problem(problems, severity="warning", code="free_url_without_free_date", message="Есть TelegraphFreeURL, но нет FreeReleaseDate.", novel_id=novel_id, chapter_id=chapter_id, field="free_release_date")
+            _add_problem(problems, severity="warning", code="premium_date_without_content_url", message="Есть EarlyAccessReleaseDate, но нет URL главы.", novel_id=novel_id, chapter_id=chapter_id, field="telegraph_premium_url")
+        if free_url and not free_date and not chapter_is_extra(chapter):
+            _add_problem(problems, severity="warning", code="free_url_without_free_date", message="Есть TelegraphFreeURL, но нет MainReleaseDate.", novel_id=novel_id, chapter_id=chapter_id, field="free_release_date")
         if free_date and premium_date and free_date < premium_date:
-            _add_problem(problems, severity="warning", code="free_before_premium", message="FreeReleaseDate раньше PremiumReleaseDate. Проверь расписание доступа.", novel_id=novel_id, chapter_id=chapter_id)
+            _add_problem(problems, severity="warning", code="free_before_premium", message="MainReleaseDate раньше EarlyAccessReleaseDate. Проверь расписание доступа.", novel_id=novel_id, chapter_id=chapter_id)
         for field_name, url in (("telegraph_free_url", free_url), ("telegraph_premium_url", premium_url)):
             if url and not _is_url(url):
                 _add_problem(problems, severity="error", code="bad_content_url", message=f"{field_name} не похож на http/https URL.", novel_id=novel_id, chapter_id=chapter_id, field=field_name)

@@ -5,7 +5,7 @@
   const CONTROLS_KEY = "zefirki_reader_controls_hidden";
   const DEFAULTS = {
     siteTheme: "system",
-    readerTheme: "cream",
+    readerTheme: "auto",
     readerWidth: "comfort",
     fontSize: "16",
     lineHeight: "1.6",
@@ -15,7 +15,7 @@
     appSize: "normal"
   };
   const LABELS = {
-    readerTheme: { cream: "Кремовая", white: "Белая", sepia: "Сепия", dark: "Тёмная" },
+    readerTheme: { auto: "Как в приложении", cream: "Кремовая", white: "Белая", sepia: "Сепия", dark: "Тёмная" },
     readerWidth: { comfort: "Комфорт", full: "Шире", wide: "Макс" },
     lineHeight: { "1.1": "Мини", "1.2": "Очень плотно", "1.3": "Плотно", "1.45": "Норма", "1.6": "Свободно", "1.75": "Воздух", "1.9": "Макс." },
     paragraphSpacing: { "0": "0", "2": "2", "4": "4", "8": "8", "12": "12", "16": "16", "20": "20", "24": "24" },
@@ -37,7 +37,7 @@
   function writeJson(key, value) {
     try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (error) {}
   }
-  function readSettings() { return Object.assign({}, DEFAULTS, readJson(SETTINGS_KEY, {})); }
+  function readSettings() { const next = Object.assign({}, DEFAULTS, readJson(SETTINGS_KEY, {})); return window.ZEFIRKI_APPEARANCE?.normalize(next) || next; }
   function writeSettings(next) { writeJson(SETTINGS_KEY, Object.assign({}, DEFAULTS, next)); }
   function clamp(value, min, max) {
     value = Number(value);
@@ -57,7 +57,7 @@
     if (!body) return;
     const requestedSiteTheme = settings.siteTheme || "system";
     const systemDark = requestedSiteTheme === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const resolvedSiteTheme = requestedSiteTheme === "system" ? (systemDark ? "dark" : "light") : requestedSiteTheme;
+    const resolvedSiteTheme = window.ZEFIRKI_APPEARANCE?.siteTheme(settings) || (requestedSiteTheme === "system" ? (systemDark ? "dark" : "light") : requestedSiteTheme);
     body.dataset.siteTheme = resolvedSiteTheme;
     body.dataset.siteThemeChoice = requestedSiteTheme;
     body.dataset.resolvedTheme = resolvedSiteTheme;
@@ -87,6 +87,7 @@
     document.documentElement.style.setProperty("--reader-bg", readerPalette[1]);
     document.documentElement.style.setProperty("--reader-text-color", readerPalette[2]);
     document.documentElement.style.setProperty("--reader-link-color", readerPalette[3]);
+    window.ZEFIRKI_APPEARANCE?.apply(settings);
   }
   function setSetting(name, value) {
     const settings = readSettings();
@@ -152,7 +153,7 @@
     const keeperUrl = String(support.keeper_url || "").trim();
     if (!travelerUrl && !keeperUrl) return "";
     const links = [];
-    if (travelerUrl) links.push(`<a href="${escapeHtml(travelerUrl)}" target="_blank" rel="noopener noreferrer" data-telegram-link><strong>🌱 «Странствующий читатель»</strong><span>Поддержать проект и открыть новеллы 🎁</span></a>`);
+    if (travelerUrl) links.push(`<a href="${escapeHtml(travelerUrl)}" target="_blank" rel="noopener noreferrer" data-telegram-link><strong>🌱 «Странствующий читатель»</strong><span>Поддержать проект и открыть новеллы 🎁 и экстры</span></a>`);
     if (keeperUrl) links.push(`<a href="${escapeHtml(keeperUrl)}" target="_blank" rel="noopener noreferrer" data-telegram-link><strong>📜 «Хранитель свитков»</strong><span>Всё из 🌱 и ранние главы</span></a>`);
     return `<details class="zb-support-picker"><summary>Выбрать уровень поддержки</summary><div class="zb-support-picker-menu">${links.join("")}</div></details>`;
   }
@@ -274,7 +275,7 @@
           <section class="zb-settings-pane is-active" data-zb-pane="reader">
             <div class="zb-compact-settings-list">
               ${compactSettingRow("Размер текста", "4–24 px", `<div class="zb-stepper zb-stepper-compact"><button type="button" data-zb-font-step="-1" aria-label="Уменьшить текст">A−</button><strong class="zb-setting-value" data-zb-font-value>16</strong><button type="button" data-zb-font-step="1" aria-label="Увеличить текст">A+</button></div>`)}
-              ${compactSettingRow("Фон главы", "Отдельно от темы приложения", settingSelect("readerTheme", ["cream", "white", "sepia", "dark"]))}
+              ${compactSettingRow("Фон главы", "По умолчанию совпадает с темой приложения", settingSelect("readerTheme", ["auto", "cream", "white", "sepia", "dark"]))}
               ${compactSettingRow("Ширина текста", "Комфортная или расширенная колонка", choiceRow("readerWidth", ["comfort", "full", "wide"]))}
               ${compactSettingRow("Межстрочный интервал", "Плотность строк", settingSelect("lineHeight", ["1.1", "1.2", "1.3", "1.45", "1.6", "1.75", "1.9"]))}
               ${compactSettingRow("Отступ между абзацами", "Вертикальный ритм", settingSelect("paragraphSpacing", ["0", "2", "4", "8", "12", "16", "20", "24"]))}
@@ -324,7 +325,12 @@
       button.setAttribute("aria-label", "Открыть настройки чтения");
       button.textContent = "Aa";
       button.addEventListener("click", function () { openSheet("reader"); });
-      document.body.appendChild(button);
+      const toolbar = document.querySelector("[data-reader-floating-controls]");
+      if (toolbar) {
+        button.classList.add("reader-settings-docked", "reader-floating-button");
+        button.dataset.readerSettingsDocked = "true";
+        toolbar.appendChild(button);
+      } else document.body.appendChild(button);
     }
   }
   function openSheet(tab) {

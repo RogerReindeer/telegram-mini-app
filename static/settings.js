@@ -28,7 +28,7 @@
 
   const DEFAULT_SETTINGS = {
     siteTheme: "system",
-    readerTheme: "cream",
+    readerTheme: "auto",
     readerWidth: "comfort",
     fontSize: "16",
     lineHeight: "1.6",
@@ -97,9 +97,8 @@
       initNovelPageMeta,
       initChapterContentCache,
       initChapterScrollProgress,
-      initReaderFloatingControls,
-      initReaderQuickSettings,
-      initReaderControlsVisibilityToggle,
+
+
       initChapterRetry,
       initNovelReadButton,
       initNovelReadingProgress,
@@ -140,6 +139,7 @@
     try {
       if (window.Telegram && window.Telegram.WebApp) {
         window.Telegram.WebApp.ready();
+        window.ZEFIRKI_APPEARANCE?.initTelegramViewport();
       }
     } catch (error) {
       console.log("Telegram WebApp init skipped:", error);
@@ -915,7 +915,8 @@
   }
 
   function getSettings() {
-    return { ...DEFAULT_SETTINGS, ...readJson(STORAGE_KEYS.settings, {}) };
+    const next = { ...DEFAULT_SETTINGS, ...readJson(STORAGE_KEYS.settings, {}) };
+    return window.ZEFIRKI_APPEARANCE?.normalize(next) || next;
   }
 
   function saveSettings(settings) {
@@ -933,7 +934,7 @@
     const body = document.body;
     const requestedSiteTheme = settings.siteTheme || "system";
     const systemDark = requestedSiteTheme === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const resolvedSiteTheme = requestedSiteTheme === "system" ? (systemDark ? "dark" : "light") : requestedSiteTheme;
+    const resolvedSiteTheme = window.ZEFIRKI_APPEARANCE?.siteTheme(settings) || (requestedSiteTheme === "system" ? (systemDark ? "dark" : "light") : requestedSiteTheme);
     body.dataset.siteTheme = resolvedSiteTheme;
     body.dataset.siteThemeChoice = requestedSiteTheme;
     body.dataset.resolvedTheme = resolvedSiteTheme;
@@ -961,7 +962,8 @@
     document.documentElement.style.setProperty("--reader-font-size", `${settings.fontSize || 16}px`);
     document.documentElement.style.setProperty("--reader-line-height", settings.lineHeight || "1.6");
     document.documentElement.style.setProperty("--reader-paragraph-spacing", `${settings.paragraphSpacing || 16}px`);
-    applyReaderTheme(settings.readerTheme || "cream");
+    if (window.ZEFIRKI_APPEARANCE) window.ZEFIRKI_APPEARANCE.apply(settings);
+    else applyReaderTheme(settings.readerTheme || "cream");
     updateAppSizeButton();
   }
 
@@ -2767,7 +2769,7 @@
 
   function readerSettingLabel(name, value) {
     const labels = {
-      readerTheme: { cream: "Кремовая", white: "Белая", sepia: "Сепия", dark: "Тёмная" },
+      readerTheme: { auto: "Как в приложении", cream: "Кремовая", white: "Белая", sepia: "Сепия", dark: "Тёмная" },
       readerWidth: { comfort: "Комфорт", full: "Шире", wide: "Макс." },
       textAlign: { left: "Слева", justify: "По ширине" },
       lineHeight: { "1.1": "Мини", "1.2": "Очень плотно", "1.3": "Плотно", "1.45": "Норма", "1.6": "Свободно", "1.75": "Воздух", "1.9": "Макс." },
@@ -2825,7 +2827,7 @@
           <section class="reader-settings-section-v2">
             <div class="reader-settings-section-head-v2"><span hidden>Фон главы</span></div>
             <div class="reader-choice-grid-v2 reader-choice-grid-4-v2">
-              ${createReaderSegment("readerTheme", ["cream", "white", "sepia", "dark"])}
+              ${createReaderSegment("readerTheme", ["auto", "cream", "white", "sepia", "dark"])}
             </div>
           </section>
 
@@ -3236,12 +3238,14 @@
       const button = block.querySelector("[data-description-toggle]");
       if (!content || !button) return;
 
+      const extra = content.querySelector("[data-description-extra]");
       const updateButtonState = function () {
+        if (extra) extra.hidden = !block.classList.contains("is-expanded");
         const collapsedHeight = content.clientHeight;
         const fullHeight = content.scrollHeight;
         const hasOverflow = fullHeight > collapsedHeight + 2;
 
-        if (!hasOverflow && !block.classList.contains("is-expanded")) {
+        if (!extra && !hasOverflow && !block.classList.contains("is-expanded")) {
           button.hidden = true;
           block.classList.add("is-expanded");
           button.setAttribute("aria-expanded", "true");
@@ -3420,7 +3424,7 @@
 
         <section class="settings-section settings-section-v2 active" data-settings-section="reader">
           <div class="global-settings-grid-v2">
-            <label class="settings-field settings-field-v2"><span>Фон главы</span><select data-setting="readerTheme"><option value="cream">Кремовая</option><option value="white">Белая</option><option value="sepia">Сепия</option><option value="dark">Тёмная</option></select></label>
+            <label class="settings-field settings-field-v2"><span>Фон главы</span><select data-setting="readerTheme"><option value="auto">Как в приложении</option><option value="cream">Кремовая</option><option value="white">Белая</option><option value="sepia">Сепия</option><option value="dark">Тёмная</option></select></label>
             <label class="settings-field settings-field-v2"><span>Ширина</span><select data-setting="readerWidth"><option value="comfort">Комфорт</option><option value="full">Шире</option><option value="wide">Максимум</option></select></label>
             <label class="settings-field settings-field-v2"><span>Размер</span><select data-setting="fontSize"><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option></select></label>
             <label class="settings-field settings-field-v2"><span>Интервал</span><select data-setting="lineHeight"><option value="1.1">Мини</option><option value="1.2">Очень плотно</option><option value="1.3">Плотно</option><option value="1.45">Норма</option><option value="1.6">Свободно</option><option value="1.75">Воздух</option><option value="1.9">Макс.</option></select></label>

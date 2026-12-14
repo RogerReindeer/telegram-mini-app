@@ -130,3 +130,12 @@ def test_security_hardening_closes_public_access_and_adds_keys_and_indexes():
     assert "primary key (entitlement_id)" in sql
     assert "user_chapter_progress_chapter_idx" in sql
     assert "user_novel_state_novel_fk_idx" in sql
+
+
+def test_extras_migration_preserves_existing_flags_and_restricts_rpc():
+    sql = (ROOT / "sql" / "migrations" / "009_chapter_extras.sql").read_text(encoding="utf-8")
+    assert "add column if not exists is_extra boolean not null default false" in sql
+    assert "is_extra=excluded.is_extra" in sql
+    assert "coalesce(is_extra, (select c.is_extra" in sql
+    assert "revoke execute on function public.apply_catalog_snapshot_v2" in sql
+    assert "grant execute on function public.apply_catalog_snapshot_v2" in sql

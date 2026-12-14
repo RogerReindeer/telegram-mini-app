@@ -19,10 +19,10 @@ from ..cache import clear_catalog_cache, clear_image_cache, clear_telegraph_cach
 from ..config import settings
 from ..database import db_delete, db_insert, db_rpc, db_select, db_update, db_upsert, supabase_ready
 from ..utils import chapter_id_matches_parts, clean_value, is_date_open, normalize_part_no_for_storage, parse_chapter_id, parse_date, to_bool, to_float, to_int, today_iso
-from .access import normalize_readable_chapter_source
+from .access import normalize_readable_chapter_source, chapter_is_extra, chapter_extra_access_url
 
 EXPECTED_SCHEMA_VERSION = 19
-SUPPORTED_SCHEMA_VERSIONS = frozenset({19})
+SUPPORTED_SCHEMA_VERSIONS = frozenset({19, 20})
 
 # Columns introduced by recent patches. The SQL migration remains the proper
 # fix, but production sync must not crash with HTTP 500 while PostgREST still
@@ -61,7 +61,7 @@ NOVEL_TABLE_COLUMNS = {
 CHAPTER_TABLE_COLUMNS = {
     "chapter_id", "novel_id", "volume_no", "volume_title", "chapter_no",
     "source_chapter_no", "part_no", "chapter_title", "planned_translation_date", "translation_date",
-    "free_release_date", "premium_release_date", "prepared_platforms",
+    "free_release_date", "premium_release_date", "is_extra", "prepared_platforms",
     "scheduled_platforms", "publishing_platforms", "telegraph_premium_url",
     "telegraph_premium_code", "telegraph_free_url", "telegraph_free_code",
     "traveler_access", "traveler_access_source", "keeper_access",
@@ -103,7 +103,9 @@ KEY_MAP_CHAPTER = {
     "SourceChapterNo": "source_chapter_no", "PartNo": "part_no",
     "ChapterTitle": "chapter_title", "PlannedTranslationDate": "planned_translation_date",
     "TranslationDate": "translation_date", "FreeReleaseDate": "free_release_date",
-    "PremiumReleaseDate": "premium_release_date", "PreparedPlatforms": "prepared_platforms",
+    "PremiumReleaseDate": "premium_release_date", "MainReleaseDate": "free_release_date",
+    "EarlyAccessReleaseDate": "premium_release_date", "main_release_date": "free_release_date",
+    "early_access_release_date": "premium_release_date", "IsExtra": "is_extra", "PreparedPlatforms": "prepared_platforms",
     "ScheduledPlatforms": "scheduled_platforms", "PublishingPlatforms": "publishing_platforms",
     "TelegraphPremiumURL": "telegraph_premium_url",
     "TeletypePremiumLink": "_teletype_premium_link",
@@ -146,7 +148,11 @@ def parse_iso_datetime(value: Any) -> datetime | None:
 
 
 def normalize_dict_keys(row: dict, key_map: dict[str, str]) -> dict:
-    return {key_map.get(key, key): value for key, value in row.items()}
+    normalized = {key_map.get(key, key): value for key, value in row.items()}
+    for modern, target in (("MainReleaseDate", "free_release_date"), ("EarlyAccessReleaseDate", "premium_release_date"), ("main_release_date", "free_release_date"), ("early_access_release_date", "premium_release_date")):
+        if modern in row and modern in key_map:
+            normalized[target] = row[modern]
+    return normalized
 
 
 def filter_columns(row: dict, allowed_columns: set[str]) -> dict:
@@ -298,6 +304,11 @@ def normalize_chapter_row(row: dict) -> dict:
         "qa_status": to_bool(row.get("qa_status"), False),
     }
     attach_private_sync_metadata(normalized, row)
+    if "is_extra" in row:
+        flag = row.get("is_extra")
+        if clean_value(flag) and not (to_bool(flag, False) or not to_bool(flag, True)):
+            raise ValueError(f"{chapter_id}: IsExtra должен быть логическим флагом (TRUE/FALSE)")
+        normalized["is_extra"] = to_bool(flag, False)
     return filter_columns(normalized, CHAPTER_TABLE_COLUMNS)
 
 
@@ -382,13 +393,21 @@ def reconcile_novel_access_counters(
         is_gift = "🎁" in clean_value(novel.get("post_icons"))
         traveler_ids: set[str] = set()
         keeper_ids: set[str] = set()
+        free_ids: set[str] = set()
 
         for chapter in rows:
             chapter_id = clean_value(chapter.get("chapter_id"))
             has_any_url = _chapter_has_real_free_url(chapter) or _chapter_has_real_premium_url(chapter)
             if not chapter_id or not has_any_url:
                 continue
+            if chapter_is_extra(chapter):
+                if chapter_extra_access_url(chapter, "traveler"):
+                    traveler_ids.add(chapter_id)
+                if chapter_extra_access_url(chapter, "keeper"):
+                    keeper_ids.add(chapter_id)
+                continue
             if to_bool(chapter.get("traveler_access"), False):
+                free_ids.add(chapter_id)
                 traveler_ids.add(chapter_id)
                 keeper_ids.add(chapter_id)
             if to_bool(chapter.get("keeper_access"), False):
@@ -397,7 +416,7 @@ def reconcile_novel_access_counters(
         traveler_count = len(traveler_ids)
         keeper_count = len(keeper_ids)
         calculated = {
-            "free_chapters": 0 if is_gift else traveler_count,
+            "free_chapters": 0 if is_gift else len(free_ids),
             "subscriber_chapters": traveler_count,
             "keeper_chapters": keeper_count,
             "early_access_chapters": max(0, keeper_count - traveler_count),
@@ -427,18 +446,18 @@ def chapter_release_integrity_issues(chapter: dict) -> list[str]:
     # PremiumReleaseDate необязательна: ранний доступ Хранителя приходит
     # готовым флагом keeper_access из Excel/ReleaseSchedule. Пустая дата у
     # premium-ссылки не является ошибкой и не должна засорять отчёт синхронизации.
-    if free_url and not free_date:
-        issues.append(f"{chapter_id}: есть бесплатная ссылка, но нет FreeReleaseDate; бесплатный доступ закрыт")
-    if free_date and not free_url:
-        issues.append(f"{chapter_id}: назначена FreeReleaseDate, но нет реального Telegraph/Teletype free URL")
-    if premium_date and not premium_url:
-        issues.append(f"{chapter_id}: назначена PremiumReleaseDate, но нет реального Telegraph/Teletype premium URL")
+    if free_url and not free_date and not to_bool(chapter.get("is_extra"), False):
+        issues.append(f"{chapter_id}: есть бесплатная ссылка, но нет MainReleaseDate; бесплатный доступ закрыт")
+    if free_date and not (free_url or (to_bool(chapter.get("is_extra"), False) and premium_url)):
+        issues.append(f"{chapter_id}: назначена MainReleaseDate, но нет реального Telegraph/Teletype free URL")
+    if premium_date and not (premium_url or (to_bool(chapter.get("is_extra"), False) and free_url)):
+        issues.append(f"{chapter_id}: назначена EarlyAccessReleaseDate, но нет реального Telegraph/Teletype premium URL")
     if free_date and premium_date:
         try:
             premium_dt = parse_iso_datetime(premium_date)
             free_dt = parse_iso_datetime(free_date)
             if premium_dt and free_dt and premium_dt > free_dt:
-                issues.append(f"{chapter_id}: PremiumReleaseDate позже FreeReleaseDate")
+                issues.append(f"{chapter_id}: EarlyAccessReleaseDate позже MainReleaseDate")
         except Exception:
             issues.append(f"{chapter_id}: не удалось сравнить даты релизов")
     return issues
@@ -671,6 +690,10 @@ def _upsert_with_schema_compat(
     if not rows:
         return 0, []
 
+    if table == "chapters" and any("is_extra" in row for row in rows) and any("is_extra" not in row for row in rows):
+        explicit_count, explicit_omitted = _upsert_with_schema_compat(table, [row for row in rows if "is_extra" in row], conflict_key, batch_size=batch_size)
+        legacy_count, legacy_omitted = _upsert_with_schema_compat(table, [row for row in rows if "is_extra" not in row], conflict_key, batch_size=batch_size)
+        return explicit_count + legacy_count, sorted(set(explicit_omitted + legacy_omitted))
     allowed = set(SYNC_SCHEMA_COMPAT_COLUMNS.get(table, frozenset()))
     working_rows = [dict(row) for row in rows]
     omitted: list[str] = []
@@ -938,7 +961,7 @@ def _apply_atomic_catalog_snapshot(
         ]
 
     response = db_rpc(
-        "apply_catalog_snapshot",
+        "apply_catalog_snapshot_v2",
         {
             "p_novels": public_rows(novels),
             "p_chapters": public_rows(chapters),
@@ -948,7 +971,7 @@ def _apply_atomic_catalog_snapshot(
     if isinstance(response, list):
         response = response[0] if response else {}
     if not isinstance(response, dict):
-        raise RuntimeError("Supabase RPC apply_catalog_snapshot вернул некорректный ответ")
+        raise RuntimeError("Supabase RPC apply_catalog_snapshot_v2 вернул некорректный ответ")
 
     keys = (
         "novels_upserted",

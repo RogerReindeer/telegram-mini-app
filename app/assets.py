@@ -48,6 +48,7 @@ def static_manifest() -> dict[str, str]:
         "enhancements.css": static_asset_version("enhancements.css"),
         "reader-polish.css": static_asset_version("reader-polish.css"),
         "settings.js": static_asset_version("settings.js"),
+        "app-appearance.js": static_asset_version("app-appearance.js"),
         "settings-panel.js": static_asset_version("settings-panel.js"),
         "reader-experience.js": static_asset_version("reader-experience.js"),
     }

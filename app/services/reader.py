@@ -26,6 +26,7 @@ from .access import (
     chapter_content_url_for_access,
     chapter_content_url_for_role,
     chapter_is_translated,
+    chapter_is_extra,
     chapter_keeper_url,
     chapter_public_ready,
     chapter_public_url,
@@ -749,14 +750,15 @@ def finalize_novel_access_summary(prepared: dict) -> dict:
     # В обычных книгах у Странствующего нет отдельного диапазона глав.
     # В подарочных 🎁 книгах любая подписка открывает саму книгу и её готовые
     # подписочные главы, поэтому traveler_count сохраняется отдельно.
-    if not is_gift:
+    has_extras = bool(prepared.get("has_subscription_extras"))
+    if not is_gift and not has_extras:
         traveler_count = free_count
     prepared["traveler_chapters_count"] = traveler_count
-    prepared["traveler_display_count"] = traveler_count if is_gift else free_count
+    prepared["traveler_display_count"] = traveler_count if is_gift or has_extras else free_count
 
-    all_free = total > 0 and free_count >= total
+    all_free = total > 0 and free_count >= total and not has_extras
     show_free = free_count > 0
-    show_traveler = is_gift and traveler_count > free_count
+    show_traveler = (is_gift or has_extras) and traveler_count > free_count
     show_keeper = keeper_count > max(free_count, traveler_count)
     boosty_paid_count = max(0, keeper_count - free_count)
 
@@ -766,6 +768,8 @@ def finalize_novel_access_summary(prepared: dict) -> dict:
     prepared["show_keeper_stat"] = show_keeper
     prepared["boosty_paid_chapters_count"] = boosty_paid_count
     prepared["show_boosty_paid_stat"] = boosty_paid_count > 0
+    if has_extras and not is_gift:
+        prepared["access_badge"] = {"icon": "🟡", "label": "Часть платно", "class_name": "access-partial"}
     prepared["show_access_badge"] = bool(prepared.get("access_badge")) and not all_free
 
     # Для полностью бесплатной новеллы не показываем «Платно»,
@@ -865,6 +869,11 @@ def prepare_chapter_for_access_template(
             else "Глава пока закрыта"
         )
 
+    item["is_extra"] = chapter_is_extra(chapter)
+    if item["is_extra"] and not decision.allowed:
+        date_label = "По подписке" if decision.status == "extra_subscription_required" else (f"По подписке · {format_toc_date(decision.release_date)}" if decision.release_date else decision.label)
+        date_icon = "🔒"
+        date_hint = "Экстра никогда не выходит в свободный доступ"
     item["toc_date_label"] = date_label
     item["toc_date_icon"] = date_icon
     item["toc_date_class"] = (
@@ -903,7 +912,7 @@ def build_chapter_display_list_for_access(
     for item in prepared:
         item["is_paid_extra"] = False
         item["hidden"] = False
-        if item.get("is_available"):
+        if item.get("is_available") or item.get("is_extra"):
             continue
         locked_seen += 1
         if locked_seen > 3:
@@ -1106,6 +1115,7 @@ def prepare_library_novels_for_access(
         # Partial callers can still use stored counters for omitted novels.
         novel_chapters = grouped_chapters.get(novel_id_text, [])
         if novel_chapters or complete_chapter_snapshot:
+            prepared["has_subscription_extras"] = any(chapter_is_extra(row) for row in novel_chapters)
             recovered = source_backed_access_counts_for_profile(novel_chapters, prepared, profile)
             prepared.update(recovered)
             prepared["released_subscription_chapters_count"] = (

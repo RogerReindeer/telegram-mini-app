@@ -8,23 +8,19 @@
   <link rel="stylesheet" href="{{ static_url('enhancements.css') }}" />
   <link rel="stylesheet" href="{{ static_url('reader-polish.css') }}" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="{{ static_url('app-appearance.js') }}"></script>
 </head>
-<body class="ui-v264 reader-audit-v66 page-chapter{% if is_locked %} reader-is-locked{% endif %}">
+<body class="ui-v264 ui-v265 reader-audit-v66 page-chapter{% if is_locked %} reader-is-locked{% endif %}">
   <div class="chapter-scroll-progress" aria-hidden="true"><span data-chapter-scroll-progress-bar></span></div>
-  {% if not is_locked %}
-    <aside class="reader-floating-controls" data-reader-floating-controls aria-label="Быстрая навигация по главе">
-      <a class="reader-floating-button reader-floating-toc" href="/novel/{{ novel.slug }}" aria-label="Вернуться к оглавлению" title="К оглавлению">📖</a>
-      {% if previous_chapter %}<a class="reader-floating-button reader-floating-prev" href="/chapter/{{ previous_chapter.chapter_id }}" aria-label="Прошлая глава" title="Прошлая глава">‹</a>{% endif %}
-      <button class="reader-floating-button" type="button" data-scroll-up aria-label="Прокрутить выше" title="Выше">↑</button>
-      <button class="reader-floating-button" type="button" data-scroll-down aria-label="Прокрутить ниже" title="Ниже">↓</button>
-      {% if next_chapter %}<a class="reader-floating-button reader-floating-next is-primary" href="/chapter/{{ next_chapter.chapter_id }}" aria-label="Следующая глава" title="Следующая глава">›</a>{% endif %}
-    </aside>
-  {% endif %}
   {% set reader_fox = fox.fox_side or fox.fox_laying_paws or fox.fox_peek_left or fox.fox_pic %}
   {% set footer_fox = fox.fox_sitting_front or fox.fox_sleeping or fox.fox_heart or fox.fox_pic %}
   <main class="page reader-layout chapter-layout" data-chapter-page data-novel-id="{{ novel.id }}" data-novel-slug="{{ novel.slug }}" data-novel-title="{{ novel.display_title }}" data-novel-short-title="{{ novel.library_short_title or novel.display_title }}" data-novel-cover-url="{{ novel.cover_url or '' }}" data-chapter-id="{{ chapter.chapter_id }}" data-chapter-title="{{ chapter.display_title }}" data-chapter-index="{{ chapter_index }}" data-available-chapters="{{ available_chapters }}" data-is-locked="{{ 'true' if is_locked else 'false' }}" data-previous-url="{% if previous_chapter %}/chapter/{{ previous_chapter.chapter_id }}{% endif %}" data-next-url="{% if next_chapter %}/chapter/{{ next_chapter.chapter_id }}{% endif %}" data-locked-next-url="{% if next_locked_chapter %}/chapter/{{ next_locked_chapter.chapter_id }}{% endif %}">
-    <div class="page-top-row chapter-top-row"><a class="novel-back-button chapter-back-button" href="/novel/{{ novel.slug }}"><span class="novel-back-button-icon" aria-hidden="true">←</span><span>К оглавлению</span></a></div>
-    <header class="chapter-header"><h1>{{ chapter.display_title }}</h1><div class="chapter-subtitle"><span class="meta-pill">{{ novel.display_title }}</span><span class="meta-pill">{{ chapter.access_label }}</span></div></header>
+    <nav class="reader-floating-controls reader-top-toolbar" data-reader-floating-controls aria-label="Навигация по главе">
+      <a class="reader-floating-button reader-floating-toc" href="/novel/{{ novel.slug }}" aria-label="К оглавлению" title="К оглавлению">📖</a>
+      <a class="reader-floating-button reader-floating-prev" {% if previous_chapter %}href="/chapter/{{ previous_chapter.chapter_id }}"{% else %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Предыдущая глава" title="Предыдущая глава">‹</a>
+      <a class="reader-floating-button reader-floating-next is-primary" {% if next_chapter %}href="/chapter/{{ next_chapter.chapter_id }}"{% else %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Следующая глава" title="Следующая глава">›</a>
+    </nav>
+    <header class="chapter-header"><h1>{% if chapter.is_extra %}<span title="Экстра">🎁</span> {% endif %}{{ chapter.display_title }}</h1><div class="chapter-subtitle"><span class="meta-pill">{{ novel.display_title }}</span><span class="meta-pill">{{ chapter.access_label }}</span></div></header>
     <section class="chapter-content-shell {% if is_locked %}chapter-content-shell-preview{% endif %}">
       {% if reader_fox %}<img class="chapter-side-fox" src="{{ reader_fox }}" alt="Лисичка" data-fox referrerpolicy="no-referrer">{% endif %}
       {% if not is_locked %}
@@ -46,7 +42,7 @@
                   </article>
                   <article class="chapter-support-level-option">
                     <strong>📜 «Хранитель свитков»</strong>
-                    <p>Всё из 🌱 плюс ранний доступ к новым главам и дополнительные главы.</p>
+                    <p>Всё из 🌱 плюс ранний доступ к новым главам и экстрам.</p>
                   </article>
                 </div>
                 <p>Спасибо, что поддерживаете канал — благодаря вам мы продолжаем переводить любимые истории.</p>
@@ -59,7 +55,7 @@
                       <summary aria-label="Что дают подписки?" title="Что дают подписки?">?</summary>
                       <div class="subscription-help-popover" role="note">
                         <strong>Что дают уровни?</strong>
-                        <p><b>🌱 Странствующий читатель</b> нужен только для чтения новелл с 🎁. В обычных новеллах бесплатный диапазон не меняется.</p>
+                        <p><b>🌱 Странствующий читатель</b> открывает новеллы с 🎁 и выпущенные экстры.</p>
                         <p><b>📜 Хранитель свитков</b> открывает ближайшие ранние главы во всех новеллах. Количество задаётся отдельно для каждой новеллы — обычно одна или две главы.</p>
                       </div>
                     </details>
@@ -109,7 +105,10 @@
         <div class="chapter-end-gate-icon" aria-hidden="true">🔒</div>
         <div class="chapter-end-gate-copy">
           <div class="chapter-end-gate-kicker">Последняя доступная глава</div>
-          {% if next_locked_chapter.is_subscription_chapter %}
+          {% if next_locked_chapter.is_extra %}
+            <h2>🎁 Следующая глава — экстра</h2>
+            <p>Дополнительные главы доступны по подписке после релиза.</p>
+          {% elif next_locked_chapter.is_subscription_chapter %}
             <h2>Упс… следующая глава по платной подписке</h2>
             <p>Она входит в ранний доступ 📜. Для чтения оформите «Хранителя свитков».</p>
           {% else %}

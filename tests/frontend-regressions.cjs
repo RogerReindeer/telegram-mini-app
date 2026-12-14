@@ -322,3 +322,27 @@ test('reader scrolling respects reduced motion and older WebViews', () => {
   context.window.matchMedia = () => ({matches:false});
   assert.equal(api.readerScrollBehavior(),'smooth');
 });
+
+test('iOS fullscreen falls back to expand on older Telegram API, without repeated requests', () => {
+  const events = {}, classes = new Set(), css = {};
+  let expanded = 0, requests = 0;
+  const tg = {
+    platform: 'ios', colorScheme: 'dark', isFullscreen: false, isExpanded: false,
+    isVersionAtLeast: () => false, expand() { expanded++; this.isExpanded = true; },
+    requestFullscreen() { requests++; }, onEvent(name, fn) { events[name] = fn; },
+  };
+  const doc = {documentElement: {dataset: {}, style: {setProperty(k,v){ css[k]=v; }},
+      classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }}},
+    body: {dataset: {}}, addEventListener(name, fn) {events[name]=fn;}};
+  const context = {window: {Telegram:{WebApp:tg}, addEventListener(){}}, document:doc,
+    navigator:{userAgent:'iPhone'}, localStorage:{getItem(){return '{"readerTheme":"cream","siteTheme":"dark"}';}},
+    matchMedia:()=>({matches:false,addEventListener(){}})};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/app-appearance.js'),'utf8'), context);
+  events.DOMContentLoaded();
+  context.window.ZEFIRKI_APPEARANCE.initTelegramViewport();
+  assert.equal(expanded, 1);
+  assert.equal(requests, 0);
+  assert.equal(doc.body.dataset.readerTheme, 'dark');
+  assert.equal(css['--reader-page-bg'], '#20150f');
+  assert.equal(classes.has('tg-app-fullscreen'), false);
+});

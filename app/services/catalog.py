@@ -42,7 +42,7 @@ NOVEL_TABLE_COLUMNS = {
 CHAPTER_TABLE_COLUMNS = {
     "chapter_id", "novel_id", "volume_no", "volume_title", "chapter_no",
     "source_chapter_no", "part_no", "chapter_title", "planned_translation_date", "translation_date",
-    "free_release_date", "premium_release_date", "prepared_platforms",
+    "free_release_date", "premium_release_date", "is_extra", "prepared_platforms",
     "scheduled_platforms", "publishing_platforms", "telegraph_premium_url",
     "telegraph_premium_code", "telegraph_free_url", "telegraph_free_code",
     "traveler_access", "traveler_access_source", "keeper_access",
@@ -84,7 +84,9 @@ KEY_MAP_CHAPTER = {
     "SourceChapterNo": "source_chapter_no", "PartNo": "part_no",
     "ChapterTitle": "chapter_title", "PlannedTranslationDate": "planned_translation_date",
     "TranslationDate": "translation_date", "FreeReleaseDate": "free_release_date",
-    "PremiumReleaseDate": "premium_release_date", "PreparedPlatforms": "prepared_platforms",
+    "PremiumReleaseDate": "premium_release_date", "MainReleaseDate": "free_release_date",
+    "EarlyAccessReleaseDate": "premium_release_date", "main_release_date": "free_release_date",
+    "early_access_release_date": "premium_release_date", "IsExtra": "is_extra", "PreparedPlatforms": "prepared_platforms",
     "ScheduledPlatforms": "scheduled_platforms", "PublishingPlatforms": "publishing_platforms",
     "TelegraphPremiumURL": "telegraph_premium_url",
     "TeletypePremiumLink": "_teletype_premium_link",
@@ -113,7 +115,11 @@ KEY_MAP_FOX = {
 }
 
 def normalize_dict_keys(row: dict, key_map: dict[str, str]) -> dict:
-    return {key_map.get(key, key): value for key, value in row.items()}
+    normalized = {key_map.get(key, key): value for key, value in row.items()}
+    for modern, target in (("MainReleaseDate", "free_release_date"), ("EarlyAccessReleaseDate", "premium_release_date"), ("main_release_date", "free_release_date"), ("early_access_release_date", "premium_release_date")):
+        if modern in row and modern in key_map:
+            normalized[target] = row[modern]
+    return normalized
 
 
 def filter_columns(row: dict, allowed_columns: set[str]) -> dict:
@@ -249,6 +255,11 @@ def normalize_chapter_row(row: dict) -> dict:
         "keeper_access_source": clean_value(row.get("keeper_access_source")) or None,
         "qa_status": to_bool(row.get("qa_status"), False),
     }
+    if "is_extra" in row:
+        flag = row.get("is_extra")
+        if clean_value(flag) and not (to_bool(flag, False) or not to_bool(flag, True)):
+            raise ValueError(f"{chapter_id}: IsExtra должен быть логическим флагом (TRUE/FALSE)")
+        normalized["is_extra"] = to_bool(flag, False)
     return filter_columns(normalized, CHAPTER_TABLE_COLUMNS)
 
 
@@ -337,21 +348,21 @@ def chapter_release_integrity_issues(chapter: dict) -> list[str]:
 
     # PremiumReleaseDate необязательна: ранний доступ Хранителя уже
     # синхронизирован из ReleaseSchedule в поле keeper_access.
-    if free_url and not free_date:
-        issues.append(f"{chapter_id}: есть бесплатная ссылка, но нет FreeReleaseDate; бесплатный доступ закрыт")
+    if free_url and not free_date and not to_bool(chapter.get("is_extra"), False):
+        issues.append(f"{chapter_id}: есть бесплатная ссылка, но нет MainReleaseDate; бесплатный доступ закрыт")
 
-    if free_date and not free_url:
-        issues.append(f"{chapter_id}: назначена FreeReleaseDate, но нет реального Telegraph/Teletype free URL")
+    if free_date and not (free_url or (to_bool(chapter.get("is_extra"), False) and premium_url)):
+        issues.append(f"{chapter_id}: назначена MainReleaseDate, но нет реального Telegraph/Teletype free URL")
 
-    if premium_date and not premium_url:
-        issues.append(f"{chapter_id}: назначена PremiumReleaseDate, но нет реального Telegraph/Teletype premium URL")
+    if premium_date and not (premium_url or (to_bool(chapter.get("is_extra"), False) and free_url)):
+        issues.append(f"{chapter_id}: назначена EarlyAccessReleaseDate, но нет реального Telegraph/Teletype premium URL")
 
     if free_date and premium_date:
         try:
             premium_dt = parse_iso_datetime(premium_date)
             free_dt = parse_iso_datetime(free_date)
             if premium_dt and free_dt and premium_dt > free_dt:
-                issues.append(f"{chapter_id}: PremiumReleaseDate позже FreeReleaseDate")
+                issues.append(f"{chapter_id}: EarlyAccessReleaseDate позже MainReleaseDate")
         except Exception:
             issues.append(f"{chapter_id}: не удалось сравнить даты релизов")
 
