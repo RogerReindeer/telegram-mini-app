@@ -800,3 +800,27 @@ body.ui-v264.ui-v265.page-novel .novel-toc-hero .novel-toc-extras .novel-toc-cou
   content:none!important; display:none!important;
 }
 .app-fullscreen-fab svg { width:20px; height:20px; flex:none; pointer-events:none; }
+
+/* v272 — an unobtrusive, non-blocking missing-chapter status at viewport center. */
+.chapter-missing-toast {
+  position:fixed; z-index:2147482000; inset:auto;
+  top:50%; left:50%; transform:translate(-50%,-50%);
+  width:max-content; max-width:calc(100vw - 32px); box-sizing:border-box;
+  padding:12px 19px; border-radius:12px;
+  background:var(--ui264-ink,#30221c); color:var(--ui264-surface,#fffaf5);
+  box-shadow:0 6px 24px rgba(0,0,0,.18);
+  font-size:14px; font-weight:650; line-height:1.35; text-align:center;
+  pointer-events:none; animation:chapter-missing-fade 2.8s ease-in-out forwards;
+}
+@keyframes chapter-missing-fade {
+  0% { opacity:0; transform:translate(-50%,calc(-50% + 5px)); }
+  8%,78% { opacity:1; transform:translate(-50%,-50%); }
+  100% { opacity:0; visibility:hidden; transform:translate(-50%,-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-missing-toast { animation:chapter-missing-reduced 2.8s linear forwards; }
+  @keyframes chapter-missing-reduced {
+    0%,99% { opacity:1; }
+    100% { opacity:0; visibility:hidden; }
+  }
+}

@@ -477,3 +477,38 @@ test('browser fullscreen works outside Telegram and old Telegram API is not call
   const h = fullscreenHarness({native:false,browser:false});
   assert.equal(h.button.hidden,true);
 });
+
+test('missing shared chapter fallback consumes Telegram start parameter and prevents library relaunch', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../static/settings.js'), 'utf8');
+  const code = source.slice(source.indexOf('  (function routeSharedChapter()'), source.indexOf('  const STORAGE_KEYS'));
+  const storage = new Map(), redirects = [];
+  const sessionStorage = {getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v)};
+  const window = {Telegram:{WebApp:{initDataUnsafe:{start_param:'chapter_999-254',auth_date:123}}}};
+  const location = {pathname:'/library',search:'?notice=chapter-not-found',hash:'#tgWebAppVersion=8.0',replace: path=>redirects.push(path)};
+  const ctx = {window, location, sessionStorage, URLSearchParams};
+  vm.runInNewContext(code,ctx);
+  assert.equal(redirects.length,0);
+  assert.equal(storage.get('zb_chapter_launch:chapter_999-254:123'),'1');
+  location.search='';
+  vm.runInNewContext(code,ctx);
+  assert.equal(redirects.length,0);
+  window.Telegram.WebApp.initDataUnsafe.auth_date=124;
+  vm.runInNewContext(code,ctx);
+  assert.deepEqual(redirects,['/chapter/999-254?shared=1#tgWebAppVersion=8.0']);
+});
+
+test('missing chapter toast consumes only its notice query and removes itself after animation', () => {
+  const {api,context,node} = harness('settings.js','initMissingChapterNotice');
+  const toast = node('[data-chapter-missing-notice]');
+  let animated,removed=0,changed,fallback;
+  toast.addEventListener = (name,fn) => {if(name==='animationend')animated=fn;};
+  toast.remove=()=>{removed++;};
+  context.window.location.href = 'https://reader.test/novel/test-book?notice=chapter-not-found&keep=1#tgWebAppVersion=8.0';
+  context.window.history = {state:{},replaceState:(_state,_title,url)=>{changed=url;}};
+  context.window.setTimeout=(fn,ms)=>{assert.equal(ms,3200);fallback=fn;};
+  api.initMissingChapterNotice();
+  assert.equal(changed,'/novel/test-book?keep=1#tgWebAppVersion=8.0');
+  animated();
+  assert.equal(removed,1);
+  assert.equal(typeof fallback,'function');
+});

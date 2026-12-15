@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -36,6 +36,16 @@ from ..services.telegraph import fetch_chapter_content
 
 
 logger = logging.getLogger("zefirki.catalog")
+CHAPTER_MISSING_NOTICE = "chapter-not-found"
+
+
+def _missing_chapter_redirect(novel: dict | None = None) -> RedirectResponse:
+    # Hidden or removed novels are never disclosed, even by a guessed shared URL.
+    slug = str(novel.get("slug") or novel.get("code") or "") if _novel_is_reader_visible(novel) else ""
+    target = "/novel/" + quote(slug, safe="") if slug else "/library"
+    return RedirectResponse(
+        url=target + "?" + urlencode({"notice": CHAPTER_MISSING_NOTICE}), status_code=303
+    )
 
 
 def chapter_share_link(chapter_id: str) -> str:
@@ -165,6 +175,7 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             "fox": get_fox(),
             "viewer": viewer,
             "novels": prepared,
+            "chapter_missing_notice": request.query_params.get("notice") == CHAPTER_MISSING_NOTICE,
         })
 
     @router.get("/novel/{slug}")
@@ -205,6 +216,7 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             "chapters": chapters,
             "hidden_subscriber_count": hidden_subscriber_count,
             "subscription_gate": subscription_gate,
+            "chapter_missing_notice": request.query_params.get("notice") == CHAPTER_MISSING_NOTICE,
             "boosty_traveler_url": settings.boosty_traveler_url,
         })
 
@@ -215,17 +227,21 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             return access_gate(request, viewer)
         raw_chapter = get_chapter_by_id(chapter_id, fresh=True)
         if not raw_chapter:
-            parsed = parse_chapter_id(chapter_id) if shared and len(chapter_id) <= 64 else None
+            parsed = parse_chapter_id(chapter_id) if len(chapter_id) <= 64 else None
             if parsed:
                 novel = get_novel_by_id(str(parsed["novel_id"]), fresh=True)
                 if _novel_is_reader_visible(novel):
-                    return RedirectResponse(url="/novel/"+str(novel.get("slug") or novel.get("code")), status_code=303)
+                    return _missing_chapter_redirect(novel)
+            if shared:
+                return _missing_chapter_redirect()
             raise HTTPException(status_code=404, detail="Chapter not found")
         raw_novel = get_novel_by_id(str(raw_chapter.get("novel_id")), fresh=True)
         # MiniAppVisible is the source of truth for whether a novel exists in
         # the reader at all.  A guessed /chapter/<id> URL must not bypass the
         # library/TOC visibility filter, including in browser admin-preview.
         if not _novel_is_reader_visible(raw_novel):
+            if shared:
+                return _missing_chapter_redirect()
             raise HTTPException(status_code=404, detail="Novel not found")
         raw_chapters = get_novel_chapters(str(raw_chapter.get("novel_id")), fresh=True)
         raw_chapters = apply_novel_status_access_boundaries(raw_chapters, raw_novel)
@@ -244,8 +260,8 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         profile = viewer_fast_access_profile(viewer, int(raw_chapter.get("novel_id") or 0) or None)
         access_decision = decide_chapter_access(raw_chapter, raw_novel, profile)
         decision = access_decision
-        if shared and not decision.allowed:
-            return RedirectResponse(url="/novel/"+str(raw_novel.get("slug") or raw_novel.get("code")), status_code=303)
+        # A shared link to an existing but closed chapter follows the same
+        # role-aware paywall / scheduled-release / permanent-lock path as TOC.
         prepared_chapter = prepare_chapter_for_access_template(raw_chapter, raw_novel, profile)
         prepared_novel = prepare_novel_for_template(raw_novel)
         info = get_chapter_index_info_for_access(raw_chapters, chapter_id, raw_novel, profile)

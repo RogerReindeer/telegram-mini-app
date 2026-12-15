@@ -10,6 +10,9 @@
       const auth=tg?.initDataUnsafe?.auth_date || new URLSearchParams(tg?.initData || hash.get("tgWebAppData") || "").get("auth_date") || "";
       const marker="zb_chapter_launch:"+raw+":"+auth;
       const pending=location.pathname==="/" || location.pathname==="/library";
+      // A server-confirmed missing chapter may redirect to the library before
+      // its original page ever ran JS. Consume the launch rather than loop.
+      if (query.get("notice")==="chapter-not-found") { sessionStorage.setItem(marker,"1"); return; }
       if (!pending) { sessionStorage.setItem(marker,"1"); return; }
       if (!sessionStorage.getItem(marker)) {
         sessionStorage.setItem(marker,"1");
@@ -82,6 +85,7 @@
   document.addEventListener("DOMContentLoaded", async function () {
     initTelegram();
     initStartupRecovery();
+    initMissingChapterNotice();
     initReliableWheelScrolling();
     const gate = document.querySelector("[data-app-access-gate]");
     if (gate) {
@@ -182,6 +186,26 @@
     }).catch(function (error) {
       console.debug("Startup recovery worker unavailable", error);
     });
+  }
+
+  function initMissingChapterNotice() {
+    const toast = document.querySelector("[data-chapter-missing-notice]");
+    if (!toast) return;
+    // Keep the original URL (including Telegram init data) otherwise intact.
+    // The notice is a one-time display, not a persistent part of the TOC URL.
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("notice") === "chapter-not-found") {
+        url.searchParams.delete("notice");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+    } catch (_) {}
+    // CSS provides the fade even if a later initializer fails. Also remove
+    // the live region after the animation so it cannot recur on bfcache return.
+    const dismiss = () => toast.remove();
+    toast.addEventListener("animationend", dismiss, { once: true });
+    window.setTimeout(dismiss, 3200);
+    window.addEventListener("pagehide", dismiss, { once: true });
   }
 
   // Telegram Desktop can leave the document with a non-scrolling body after

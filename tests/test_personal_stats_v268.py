@@ -126,7 +126,9 @@ def test_share_link_and_route_access(monkeypatch):
     invalid=client.get("/?startapp=chapter_0-2",follow_redirects=False)
     assert invalid.headers["location"]=="/library"
     response=client.get("/chapter/1-2?shared=1",follow_redirects=False)
-    assert response.status_code==303 and response.headers["location"].startswith("/novel/")
+    assert response.status_code==200 and 'data-is-locked="true"' in response.text
+    assert "data-paywall-unlock-open" in response.text
+    assert "data-chapter-missing-notice" not in response.text
     viewer["app_access"]=False
     assert "data-gate-view" in client.get("/chapter/1-2?shared=1").text
     viewer.update(role="keeper",app_access=True)
@@ -137,7 +139,7 @@ def test_share_link_and_route_access(monkeypatch):
 
     monkeypatch.setattr(routes,"get_chapter_by_id",lambda *_a,**kw:None)
     removed=client.get("/chapter/1-9?shared=1",follow_redirects=False)
-    assert removed.status_code==303 and removed.headers["location"].startswith("/novel/")
+    assert removed.status_code==303 and removed.headers["location"]=="/novel/book-1?notice=chapter-not-found"
 
 
 def test_stats_cached_profile_does_not_refresh_telegram(monkeypatch):
