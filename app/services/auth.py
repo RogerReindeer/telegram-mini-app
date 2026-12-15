@@ -782,7 +782,7 @@ def viewer_fast_access_profile(viewer: dict[str, Any], novel_id: int | None = No
         "fast_page_profile": True,
     }
 
-def viewer_access_profile(viewer: dict[str, Any], novel_id: int | None = None, force_group_refresh: bool = False) -> dict[str, Any]:
+def viewer_access_profile(viewer: dict[str, Any], novel_id: int | None = None, force_group_refresh: bool = False, *, cached_only: bool = False) -> dict[str, Any]:
     if viewer.get("admin_preview"):
         return viewer_fast_access_profile(viewer, novel_id)
     if not viewer.get("authenticated") or not viewer.get("user_id"):
@@ -801,6 +801,10 @@ def viewer_access_profile(viewer: dict[str, Any], novel_id: int | None = None, f
             "has_full_book_access": False,
             "novel_id": novel_id,
         }
+    if cached_only:
+        # A verified request viewer already reflects the latest known membership.
+        # Use the same signed-role profile as page rendering without Telegram I/O.
+        return viewer_fast_access_profile(viewer, novel_id)
     return resolve_access_profile(int(viewer["user_id"]), novel_id=novel_id, force_group_refresh=force_group_refresh)
 
 

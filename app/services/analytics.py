@@ -16,7 +16,7 @@ import json
 from typing import Any
 
 from ..database import SupabaseError, db_insert, db_select
-from ..utils import clean_value, to_float, to_int, utc_now
+from ..utils import clean_value, parse_date, to_float, to_int, utc_now
 
 
 ALLOWED_EVENTS = {
@@ -175,7 +175,7 @@ def _current_catalog_activity(current_ids, read_ids, viewer, today):
     from . import crm_v20
     from .catalog import get_all_novels, get_chapters_for_novel_ids
     from .access import decide_chapter_access
-    from .auth import viewer_fast_access_profile
+    from .auth import viewer_access_profile
     from .reader import normalize_translation_status
     releases = Counter()
     tails = waiting = novels_with_tails = 0
@@ -183,7 +183,7 @@ def _current_catalog_activity(current_ids, read_ids, viewer, today):
         return releases,tails,novels_with_tails,waiting
     # The signed session already contains the checked role. Do not trigger an
     # additional Telegram membership request when the statistics tab opens.
-    profile = viewer_fast_access_profile(viewer)
+    profile = viewer_access_profile(viewer, cached_only=True)
     if not profile.get("app_access"):
         return releases,tails,novels_with_tails,waiting
     role = profile.get("role","guest")
@@ -221,17 +221,17 @@ def _current_catalog_activity(current_ids, read_ids, viewer, today):
                 dates=[row.get("main_release_date")]
                 if role=="keeper":
                     dates.append(row.get("early_access_release_date"))
-                confirmed=[d for d in dates if isinstance(d,str) and d <= today.isoformat()]
+                confirmed=[d for raw in dates if (d:=parse_date(raw)) and d <= today.isoformat()]
                 if confirmed:
                     try:
                         releases[date.fromisoformat(min(confirmed))]+=1
                     except ValueError:
                         pass
-            elif crm_v20.eligible_roles(row,novel)[index]:
-                dates=[row.get("main_release_date")]
-                if role=="keeper":
-                    dates.append(row.get("early_access_release_date"))
-                if any(isinstance(d,str) and d > today.isoformat() for d in dates) or ongoing:
+            elif key not in read_ids and crm_v20.eligible_roles(row,novel)[index]:
+                # An already completed chapter whose entitlement changes is not
+                # a future unread release. For unread rows use the canonical
+                # role-aware CRM publication date helper.
+                if crm_v20.future_plan(row,novel,role,today=today.isoformat()) or ongoing:
                     future=True
         unread = available-read_ids
         if unread:

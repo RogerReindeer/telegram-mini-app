@@ -97,14 +97,14 @@ def flags_for_read(chapter, novel):
         return (False, False, False)
     return tuple(chapter[key] for key in FLAGS)
 
-def future_plan(chapter, novel, role):
+def future_plan(chapter, novel, role, *, today=None):
     permitted = eligible_roles(chapter, novel)
     index = {"guest":0, "traveler":1, "keeper":2}.get(role, 0)
     if not permitted[index]:
         return ""
     fields = ("early_access_release_date", "main_release_date") if role == "keeper" else ("main_release_date",)
     dates = [parse_date(chapter.get(field)) for field in fields]
-    future = [date for date in dates if date and date > moscow_today()]
+    future = [date for date in dates if date and date > (today or moscow_today())]
     return min(future, default="")
 
 def is_v20_context(chapter=None, novel=None):

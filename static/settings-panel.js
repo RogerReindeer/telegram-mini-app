@@ -181,7 +181,7 @@
   }
   function bonusLine(data, role) {
     const item = data?.catalog_benefits?.[role];
-    if (!item) return "";
+    if (!item) return "Данные о доступном контенте пока недоступны";
     const parts = [
       "🎁 +" + countLabel(item.novels, ["новелла","новеллы","новелл"]),
       "🎁 +" + countLabel(item.extras, ["экстра","экстры","экстр"])
@@ -199,10 +199,7 @@
       const data = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(data.detail || "Не удалось получить данные подписки");
       subscriptionSummaryLoaded = true;
-      if (data && data.admin_preview) {
-        box.innerHTML = subscriptionStatusHtml(data);
-      } else {
-        box.innerHTML = `
+      box.innerHTML = `
           ${subscriptionStatusHtml(data)}
           <p class="zb-subscription-support-copy">Подписка — это поддержка переводов: благодаря ей мы можем покупать главы, брать новые истории и чаще выпускать обновления. Бонусный доступ в читалке — наше спасибо за поддержку.</p>
           <div class="zb-subscription-levels">
@@ -218,8 +215,7 @@
             </article>
           </div>
           <p class="zb-subscription-free-note">Для свободных глав достаточно доступа к основному каналу.</p>
-          ${supportPickerHtml(data)}`;
-      }
+          ${data?.admin_preview ? "" : supportPickerHtml(data)}`;
     } catch (error) {
       box.innerHTML = `<div class="zb-subscription-empty"><strong>Не удалось проверить подписку</strong><span>${escapeHtml(error && error.message ? error.message : "Попробуйте ещё раз.")}</span><button type="button" class="zb-access-retry" data-zb-access-retry>Повторить</button></div>`;
     } finally {
@@ -240,14 +236,14 @@
     const monthly = Array.isArray(data.month_daily_reading) ? data.month_daily_reading : [];
     const dayLabel = day => formatStatsDate(day.date) + " · " +
       countLabel(day.chapters_read, ["прочитанная глава","прочитанные главы","прочитанных глав"]) +
-      " · " + countLabel(day.released_chapters_count, ["релиз","релиза","релизов"]);
+      " · " + countLabel(day.released_chapters_count, ["вышедшая глава","вышедшие главы","вышедших глав"]);
     const weeks = Math.ceil(calendar.length / 7);
     const months = [];
     let lastMonth = "";
     for (let week=0; week<weeks; week++) {
       const dt = calendar[week*7]?.date;
       if (!dt) continue;
-      const name = new Date(dt+"T12:00:00Z").toLocaleDateString("ru-RU",{month:"short",timeZone:"Europe/Moscow"}).replace(".","");
+      const name = ["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"][Number(dt.slice(5,7))-1] || "";
       if (name !== lastMonth) {
         months.push(`<span style="grid-column:${week+1}">${escapeHtml(name)}</span>`);
         lastMonth=name;
@@ -256,7 +252,10 @@
     const cells = calendar.map((day,index) => {
       const count = Number(day.chapters_read)||0;
       const strength = count===0 ? 0 : count===1 ? 1 : count<=3 ? 2 : count<=6 ? 3 : 4;
-      return `<button type="button" class="zb-calendar-day level-${strength}${Number(day.released_chapters_count)>0?" has-release":""}" data-stats-day="${index}" aria-label="${escapeHtml(dayLabel(day))}" aria-pressed="false" title="${escapeHtml(dayLabel(day))}"></button>`;
+      const month = String(day.date).slice(0,7);
+      const monthEdgeLeft = index >= 7 && String(calendar[index-7].date).slice(0,7) !== month;
+      const monthEdgeTop = index % 7 !== 0 && String(calendar[index-1].date).slice(0,7) !== month;
+      return `<button type="button" class="zb-calendar-day level-${strength}${Number(day.released_chapters_count)>0?" has-release":""}" data-stats-day="${index}" aria-label="${escapeHtml(dayLabel(day))}" aria-pressed="false" title="${escapeHtml(dayLabel(day))}">${monthEdgeLeft?'<span class="zb-calendar-month-edge-left" aria-hidden="true"></span>':""}${monthEdgeTop?'<span class="zb-calendar-month-edge-top" aria-hidden="true"></span>':""}</button>`;
     }).join("");
     const max = Math.max(1,...monthly.map(day=>Number(day.chapters_read)||0));
     const bars = monthly.map(day=>`<span class="zb-month-day" title="${escapeHtml(formatStatsDate(day.date))}: ${num(day.chapters_read)}"><i style="height:${Math.max(3,Math.round((Number(day.chapters_read)||0)/max*100))}%"${Number(day.chapters_read)>0?' class="has-reading"':''}></i></span>`).join("");
@@ -275,7 +274,7 @@
       </section>
       <div class="zb-stats-line"><span>Личный рекорд</span><strong>${escapeHtml(countLabel(data.personal_record_chapters,["глава","главы","глав"]))} <small>за день</small></strong></div>
       <section class="zb-stats-section zb-month-section"><h3>Прочитано за месяц</h3><div class="zb-month-content"><strong>${num(data.month_chapters_read)}</strong><div class="zb-month-chart" role="img" aria-label="Прочитано за текущий месяц по дням">${bars}</div></div></section>
-      <div class="zb-stats-line"><div><b>Хвостики</b><small>Непрочитанные главы</small></div><div><strong>${escapeHtml(countLabel(data.unread_available_chapters,["глава","главы","глав"]))}</strong><small>в ${num(data.novels_with_unread_chapters)} новеллах</small></div></div>
+      <div class="zb-stats-line"><div><b>Хвостики</b><small>Непрочитанные главы</small></div><div><strong>${escapeHtml(countLabel(data.unread_available_chapters,["глава","главы","глав"]))}</strong><small>${Number(data.novels_with_unread_chapters) === 1 ? "в 1 новелле" : "в " + num(data.novels_with_unread_chapters) + " новеллах"}</small></div></div>
       <div class="zb-stats-line"><div><b>В ожидании продолжения</b><small>Все доступные главы прочитаны</small></div><strong>${escapeHtml(countLabel(data.novels_awaiting_updates,["новелла","новеллы","новелл"]))}</strong></div>
       <div class="zb-stats-line zb-stats-last"><span>Последнее чтение</span><b>${escapeHtml(formatStatsDate(data.last_read_at))}</b></div>`;
     function selectDay(index) {
@@ -343,7 +342,7 @@
               ${compactSettingRow("Отступ между абзацами", "Вертикальный ритм", settingSelect("paragraphSpacing", ["0", "2", "4", "8", "12", "16", "20", "24"]))}
               ${compactSettingRow("Выравнивание", "Левый край или по ширине", choiceRow("textAlign", ["left", "justify"]))}
             </div>
-            <section class="zb-reader-preview zb-reader-preview-compact" data-zb-reader-preview aria-label="Предпросмотр текста"><div class="zb-reader-preview-label">Предпросмотр</div><p>Так будет выглядеть основной текст главы с выбранными настройками.</p></section>
+            <section class="zb-reader-preview zb-reader-preview-compact" data-zb-reader-preview aria-label="Предпросмотр текста"><div class="zb-reader-preview-label">Предпросмотр</div><p>Так будет выглядеть основной текст главы с выбранными настройками.</p><p>Здесь виден отступ между абзацами.</p></section>
           </section>
           <section class="zb-settings-pane" data-zb-pane="app">
             <div class="zb-compact-settings-list">
@@ -516,6 +515,14 @@
         select.value = String(settings[select.dataset.zbSelectSetting]);
       }
     });
+    const preview = overlay.querySelector("[data-zb-reader-preview]");
+    if (preview) {
+      preview.dataset.previewWidth = settings.readerWidth || "comfort";
+      preview.dataset.previewAlign = settings.textAlign || "left";
+      preview.style.setProperty("--preview-font-size", `${font}px`);
+      preview.style.setProperty("--preview-line-height", settings.lineHeight || "1.6");
+      preview.style.setProperty("--preview-paragraph", `${clamp(settings.paragraphSpacing, 0, 32)}px`);
+    }
     const accentPreview = overlay.querySelector("[data-zb-accent-preview]");
     if (accentPreview) accentPreview.style.setProperty("--zb-select-accent", settings.accentColor || DEFAULTS.accentColor);
   }

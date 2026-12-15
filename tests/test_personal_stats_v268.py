@@ -68,8 +68,8 @@ def test_tails_and_waits_use_actual_current_role(monkeypatch,role,expected):
     data += [dict(row(1,3,(True,True,True)),crm_snapshot_id=0),dict(row(1,3,(True,True,True)),crm_active=False)]
     monkeypatch.setattr(catalog,"get_all_novels",lambda:[a,b,c,d])
     monkeypatch.setattr(catalog,"get_chapters_for_novel_ids",lambda ids:data)
-    monkeypatch.setattr(auth,"viewer_fast_access_profile",lambda viewer:{"role":role,"app_access":True})
-    releases,tails,tail_novels,waiting=analytics._current_catalog_activity({1,2,3,4},{"1-1","2-1","3-1"},{"user_id":42},date(2026,12,15))
+    monkeypatch.setattr(auth,"viewer_fast_access_profile",lambda viewer,novel_id=None:{"role":role,"app_access":True})
+    releases,tails,tail_novels,waiting=analytics._current_catalog_activity({1,2,3,4},{"1-1","2-1","3-1"},{"user_id":42,"authenticated":True},date(2026,12,15))
     # guest waits for both book 1's future main release & book 2; keeper and traveler have tails in book 1.
     expected_wait=2 if role=="guest" else expected[2]
     assert (tails,tail_novels,waiting)==(expected[0],expected[1],expected_wait)
@@ -100,6 +100,7 @@ def test_extras_and_subscription_bonuses_deduplicate_and_exclude_gift():
 def test_russian_secondary_title_only():
     sample={"novel_id":1,"title":"Помощник босса","full_title":"Помощник властного босса отказывается от работы","title_en":"English"}
     result=prepare_novel_for_template(sample)
+    assert result["library_secondary_title"]=="Помощник властного босса отказывается от работы"
     assert "English" not in result["library_secondary_title"]
 
 def test_share_link_and_route_access(monkeypatch):
@@ -137,3 +138,27 @@ def test_share_link_and_route_access(monkeypatch):
     monkeypatch.setattr(routes,"get_chapter_by_id",lambda *_a,**kw:None)
     removed=client.get("/chapter/1-9?shared=1",follow_redirects=False)
     assert removed.status_code==303 and removed.headers["location"].startswith("/novel/")
+
+
+def test_stats_cached_profile_does_not_refresh_telegram(monkeypatch):
+    viewer={"authenticated":True,"user_id":42,"app_access":True,"role":"traveler"}
+    monkeypatch.setattr(auth,"resolve_access_profile",lambda *a,**kw:pytest.fail("unexpected membership refresh"))
+    monkeypatch.setattr(auth,"viewer_fast_access_profile",lambda v,nid=None:dict(v,novel_id=nid))
+    assert auth.viewer_access_profile(viewer,cached_only=True)["role"]=="traveler"
+    assert not auth.viewer_access_profile({"authenticated":False},cached_only=True)["app_access"]
+
+def test_no_wait_for_already_read_chapters_after_access_change(monkeypatch):
+    b=book(1,main=2,limits=(2,2,2))
+    data=[row(1,1,(True,True,True)),row(1,2,(False,False,True),main_date="2099-01-01")]
+    monkeypatch.setattr(catalog,"get_all_novels",lambda:[b])
+    monkeypatch.setattr(catalog,"get_chapters_for_novel_ids",lambda ids:data)
+    monkeypatch.setattr(auth,"viewer_fast_access_profile",lambda viewer,nid=None:{"role":"traveler","app_access":True})
+    _,tails,tail_novels,waiting=analytics._current_catalog_activity({1},{"1-1","1-2"},{"authenticated":True,"user_id":42},date(2026,12,15))
+    assert (tails,tail_novels,waiting)==(0,0,0)
+
+def test_stats_future_plan_uses_same_policy_with_supplied_date():
+    from app.services import crm_v20
+    b=book(1,main=2,limits=(2,2,2))
+    ch=row(1,2,(False,False,False),main_date="2026-12-20",early_date="2026-12-18")
+    assert crm_v20.future_plan(ch,b,"keeper",today="2026-12-15")=="2026-12-18"
+    assert crm_v20.future_plan(ch,b,"traveler",today="2026-12-15")=="2026-12-20"

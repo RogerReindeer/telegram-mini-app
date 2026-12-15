@@ -7365,3 +7365,56 @@ body.zb-settings-open :is(.page-gesture-help,.chapter-gesture-help) { display:no
 @media(max-width:520px) {
   .zb-settings-tabs .zb-settings-tab { width:100%!important; min-width:0!important; padding:6px 2px!important; font-size:clamp(9px,2.4vw,12px)!important; white-space:nowrap; }
 }
+
+/* v270 — finish the original settings mockup and distinguish calendar months. */
+.zb-settings-sheet .zb-reader-preview-compact {
+  display:block!important;
+  background:var(--reader-bg,#fffaf3)!important;
+  color:var(--reader-text-color,#30221c)!important;
+  border:1px solid color-mix(in srgb,var(--accent,#ff790f) 34%,transparent)!important;
+}
+.zb-settings-sheet .zb-reader-preview-compact p {
+  margin:0!important;
+  font-size:var(--reader-font-size,16px)!important;
+  line-height:var(--reader-line-height,1.6)!important;
+  color:inherit!important;
+  text-align:left!important;
+}
+.zb-settings-sheet .zb-reader-preview-compact p + p { margin-top:var(--reader-paragraph-spacing,16px)!important; }
+.zb-settings-sheet .zb-reader-preview-compact[data-preview-align="justify"] p { text-align:justify!important; }
+.zb-settings-sheet .zb-reader-preview-label { color:var(--accent,#ff790f)!important; }
+.zb-settings-sheet .zb-compact-setting-row {
+  background:transparent!important; border:0!important; box-shadow:none!important; border-radius:0!important;
+}
+.zb-settings-sheet .zb-compact-setting-row + .zb-compact-setting-row { border-top:1px solid var(--zb-sheet-line)!important; }
+@media(min-width:360px) and (max-width:560px) {
+  .zb-settings-sheet .zb-compact-setting-row { grid-template-columns:minmax(92px,.78fr) minmax(0,1.22fr)!important; gap:8px!important; padding:9px 0!important; }
+  .zb-settings-sheet .zb-compact-setting-copy { grid-template-columns:minmax(0,1fr)!important; gap:3px!important; }
+  .zb-settings-sheet .zb-compact-setting-copy span { text-align:left!important; }
+  .zb-settings-sheet .zb-compact-setting-row .zb-choice { min-width:0!important; flex:1 1 0!important; padding-inline:3px!important; font-size:10px!important; }
+  .zb-settings-sheet .zb-stepper-compact { grid-template-columns:34px minmax(0,1fr) 34px!important; }
+  .zb-settings-sheet .zb-stepper-compact button { width:34px!important; }
+}
+/* Actual month transitions in a week-column grid. A transition in the
+   middle of a week is a stepped line, not a misleading full-week split. */
+.zb-calendar-grid {
+  --zb-calendar-month-line:color-mix(in srgb,var(--zb-sheet-text) 43%,transparent);
+}
+.zb-calendar-grid .zb-calendar-day { overflow:visible!important; }
+.zb-calendar-month-edge-left,.zb-calendar-month-edge-top {
+  position:absolute; display:block; pointer-events:none; z-index:2;
+}
+.zb-calendar-month-edge-left { left:-2px; top:-2px; bottom:-2px; border-left:1px solid var(--zb-calendar-month-line); }
+.zb-calendar-month-edge-top { top:-2px; left:-2px; right:-2px; border-top:1px solid var(--zb-calendar-month-line); }
+.zb-calendar-months span { font-size:10px; white-space:nowrap; }
+.zb-calendar-grid .zb-calendar-day[aria-pressed="true"],.zb-calendar-grid .zb-calendar-day:focus-visible { z-index:3; }
+.zb-settings-sheet .zb-access-box-user {
+  background:transparent!important; border:0!important; box-shadow:none!important; border-radius:0!important;
+}
+.zb-settings-sheet .zb-subscription-level {
+  background:transparent!important; border:0!important; box-shadow:none!important; border-radius:0!important;
+}
+.zb-settings-sheet .zb-subscription-level + .zb-subscription-level { border-top:1px solid var(--zb-sheet-line)!important; }
+
+/* v270: forward-style share arrow, independent of platform emoji fonts. */
+.reader-share-button .reader-share-icon { display:block; width:23px; height:23px; flex:none; }
