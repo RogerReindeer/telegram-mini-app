@@ -42,17 +42,7 @@ def create_user_router(require_app_access_viewer: Callable, public_viewer: Calla
         }
 
     def admin_preview_stats() -> dict:
-        return {
-            "chapters_opened": 0,
-            "chapters_read": 0,
-            "chapters_finished": 0,
-            "novels_started": 0,
-            "novels_completed": 0,
-            "currently_reading": 0,
-            "last_read_at": "",
-            "admin_preview": True,
-            "read_only": True,
-        }
+        return {**personal_reading_stats(0), "admin_preview": True, "read_only": True}
 
     def preview_noop() -> dict:
         return {"status": "ignored", "reason": "admin_preview_read_only", "admin_preview": True}
@@ -91,7 +81,7 @@ def create_user_router(require_app_access_viewer: Callable, public_viewer: Calla
         current = viewer(request)
         if current.get("admin_preview"):
             return admin_preview_stats()
-        return personal_reading_stats(user_id_from_viewer(current))
+        return personal_reading_stats(user_id_from_viewer(current), current)
 
     @router.put("/progress")
     def progress(request: Request, payload: SaveProgressPayload):

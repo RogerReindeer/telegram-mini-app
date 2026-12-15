@@ -1,4 +1,23 @@
 (function () {
+  (function routeSharedChapter() {
+    try {
+      const tg=window.Telegram?.WebApp;
+      const query=new URLSearchParams(location.search);
+      const hash=new URLSearchParams(location.hash.slice(1));
+      const raw=tg?.initDataUnsafe?.start_param || query.get("tgWebAppStartParam") || query.get("startapp") || hash.get("tgWebAppStartParam") || new URLSearchParams(hash.get("tgWebAppData")||"").get("start_param") || "";
+      const match=/^chapter_([0-9]+-[0-9]+(?:-[0-9]+)?)$/.exec(raw);
+      if (!match) return;
+      const auth=tg?.initDataUnsafe?.auth_date || new URLSearchParams(tg?.initData || hash.get("tgWebAppData") || "").get("auth_date") || "";
+      const marker="zb_chapter_launch:"+raw+":"+auth;
+      const pending=location.pathname==="/" || location.pathname==="/library";
+      if (!pending) { sessionStorage.setItem(marker,"1"); return; }
+      if (!sessionStorage.getItem(marker)) {
+        sessionStorage.setItem(marker,"1");
+        location.replace("/chapter/"+match[1]+"?shared=1"+location.hash);
+      }
+    } catch (_) {}
+  })();
+
   const STORAGE_KEYS = {
     settings: "zefirki_reader_settings",
     readingHistory: "zefirki_reading_history",

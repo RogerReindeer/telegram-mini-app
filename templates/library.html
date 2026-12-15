@@ -226,7 +226,7 @@
                 data-status="{{ novel.translation_status or 'in_progress' }}"
                 data-status-label="{{ novel.translation_status_label or 'Переводится' }}"
                 data-chapters="{{ novel.crm_publication_rows_count if novel.crm_publication_rows_count is defined else (novel.display_chapters_count or novel.total_chapters or 0) }}"
-                data-crm-v20="{{ 'true' if novel.crm_access_summary else 'false' }}"
+                data-crm-v20="{{ 'true' if novel.crm_v20 else 'false' }}"
                 data-crm-original-translated="{{ novel.crm_original_count if novel.crm_original_count is defined and novel.crm_original_count is not none else 0 }}"
                 data-crm-original-total="{{ novel.total_chapters or 0 }}"
                 data-translated-chapters="{{ novel.translated_chapters or 0 }}"
@@ -312,12 +312,10 @@
                     <span class="library-access-count library-access-keeper" title="Главы в пределах уровня 📜 Хранителя свитков">
                       📜 {{ novel.keeper_chapters_count or 0 }}
                     </span>
-                    <span class="library-access-count library-access-translated" title="{% if novel.translation_status == 'completed' %}Перевод завершён{% else %}Переведённые главы из общего количества{% endif %}">
-                      {% if novel.crm_original_count is defined and novel.crm_original_count is not none %}🕘 {{ novel.crm_original_count }} из {{ novel.total_chapters or 0 }}{% elif novel.translation_status == 'completed' %}✅{{ novel.display_chapters_count or novel.total_chapters or novel.translated_chapters or 0 }}{% else %}🕘 {{ novel.translated_chapters or 0 }} из {{ novel.display_chapters_count or novel.total_chapters or 0 }}{% endif %}
-                    </span>
+                    {% if novel.translation_status != 'completed' %}<span class="library-access-count library-access-translated" title="Переведённые главы из общего количества">⏰ {{ novel.crm_original_count if novel.crm_original_count is defined and novel.crm_original_count is not none else novel.translated_chapters or 0 }} из {{ novel.total_chapters or novel.translated_chapters or 0 }}</span>{% endif %}
+                    {% for label in novel.library_extra_labels or [] %}<span class="library-access-count library-access-extra">{{ label }}</span>{% endfor %}
                   </div>
-
-                  {% if novel.crm_access_summary %}<div class="crm-access-summary">{{ novel.crm_access_summary }}</div>{% endif %}
+                  {% if novel.library_access_label %}<div class="crm-access-summary">{{ novel.library_access_label }}</div>{% endif %}
                   <div class="library-progress-row" data-card-progress-row hidden>
                     <span class="library-progress-track">
                       <span class="library-progress-fill" data-card-progress-fill></span>

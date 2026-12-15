@@ -29,6 +29,12 @@ def create_auth_router() -> APIRouter:
             "traveler_url": settings.boosty_traveler_url,
             "keeper_url": settings.boosty_keeper_url,
         }
+        if viewer.get("authenticated") or viewer.get("admin_preview"):
+            from ..services.catalog import get_all_novels, get_chapters_for_novel_ids
+            from ..services.reader import subscription_catalog_benefits
+            novels=get_all_novels()
+            summary["catalog_benefits"]=subscription_catalog_benefits(
+                novels,get_chapters_for_novel_ids([n["novel_id"] for n in novels]))
         return summary
 
     @router.post("/telegram")

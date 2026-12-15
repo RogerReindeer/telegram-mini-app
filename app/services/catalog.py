@@ -521,7 +521,7 @@ def _load_all_chapters_uncached() -> list[dict]:
     if not supabase_ready():
         return []
     try:
-        rows = db_select("chapters", select="*", filters={"crm_active": "eq.true"}, order="novel_id.asc,chapter_no.asc")
+        rows = db_select("chapters", select="*", filters={"crm_active": "eq.true"}, order="novel_id.asc,chapter_no.asc,chapter_id.asc")
         return [adapt_chapter_from_db(row) for row in rows]
     except Exception as error:
         print("get_all_chapters error:", error)
@@ -559,7 +559,7 @@ def get_novel_by_slug(slug: str, include_hidden: bool = False) -> dict | None:
 def _load_novel_chapters_uncached(novel_id: str) -> list[dict]:
     if not supabase_ready():
         return []
-    rows = db_select("chapters", select="*", filters={"novel_id": f"eq.{novel_id}", "crm_active": "eq.true"}, order="chapter_no.asc")
+    rows = db_select("chapters", select="*", filters={"novel_id": f"eq.{novel_id}", "crm_active": "eq.true"}, order="chapter_no.asc,chapter_id.asc")
     return [adapt_chapter_from_db(row) for row in rows]
 
 
@@ -593,7 +593,7 @@ def _load_chapters_for_novel_ids_uncached(novel_ids: list[str]) -> list[dict]:
         "chapters",
         select="*",
         filters={"novel_id": filter_value, "crm_active": "eq.true"},
-        order="novel_id.asc,chapter_no.asc",
+        order="novel_id.asc,chapter_no.asc,chapter_id.asc",
     )
     return [adapt_chapter_from_db(row) for row in rows]
 

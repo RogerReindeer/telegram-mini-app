@@ -174,6 +174,21 @@
     if (membershipBased && !item.started_at && !item.expires_at) details.push(`<span>Доступ подтверждён по участию в закрытой группе${source ? ` · ${escapeHtml(source)}` : ""}.</span>`);
     return `<div class="zb-subscription-status zb-subscription-status-active"><div><span>Активная подписка</span><strong>${escapeHtml(label)}</strong></div>${details.length ? `<div class="zb-subscription-status-meta">${details.join("")}</div>` : ""}</div>`;
   }
+  function countLabel(value, forms) {
+    const n = Math.max(0, Math.trunc(Number(value) || 0));
+    const r = n % 100, d = n % 10;
+    return n.toLocaleString("ru-RU") + " " + (r >= 11 && r <= 14 ? forms[2] : d === 1 ? forms[0] : d >= 2 && d <= 4 ? forms[1] : forms[2]);
+  }
+  function bonusLine(data, role) {
+    const item = data?.catalog_benefits?.[role];
+    if (!item) return "";
+    const parts = [
+      "🎁 +" + countLabel(item.novels, ["новелла","новеллы","новелл"]),
+      "🎁 +" + countLabel(item.extras, ["экстра","экстры","экстр"])
+    ];
+    if (role === "keeper") parts.push("📜 +" + countLabel(item.early_chapters, ["глава","главы","глав"]));
+    return parts.join(" · ");
+  }
   async function loadSubscriptionSummary(force) {
     const box = document.querySelector("[data-zb-subscription-summary]");
     if (!box || (subscriptionSummaryLoaded && !force) || subscriptionSummaryLoading) return;
@@ -194,12 +209,12 @@
             <article class="zb-subscription-level">
               <h4>🌱 «Странствующий читатель»</h4>
               <p>Открывает новеллы с отметкой 🎁 — они доступны здесь и на Boosty.</p>
-              <strong class="zb-subscription-bonus">🎁 +3 новеллы</strong>
+              <strong class="zb-subscription-bonus">${bonusLine(data, "traveler")}</strong>
             </article>
             <article class="zb-subscription-level">
               <h4>📜 «Хранитель свитков»</h4>
               <p>Открывает всё из 🌱 и ранние главы к некоторым переводам.</p>
-              <strong class="zb-subscription-bonus">🎁 +3 новеллы · 📜 +34 главы</strong>
+              <strong class="zb-subscription-bonus">${bonusLine(data, "keeper")}</strong>
             </article>
           </div>
           <p class="zb-subscription-free-note">Для свободных глав достаточно доступа к основному каналу.</p>
@@ -217,7 +232,60 @@
     if (!value) return "Пока нет данных";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "long", year: "numeric" });
+    return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "long", year: "numeric", timeZone: "Europe/Moscow" });
+  }
+  function renderPersonalStats(box, data) {
+    const num = value => Math.max(0, Math.trunc(Number(value) || 0)).toLocaleString("ru-RU");
+    const calendar = Array.isArray(data.reading_calendar) ? data.reading_calendar : [];
+    const monthly = Array.isArray(data.month_daily_reading) ? data.month_daily_reading : [];
+    const dayLabel = day => formatStatsDate(day.date) + " · " +
+      countLabel(day.chapters_read, ["прочитанная глава","прочитанные главы","прочитанных глав"]) +
+      " · " + countLabel(day.released_chapters_count, ["релиз","релиза","релизов"]);
+    const weeks = Math.ceil(calendar.length / 7);
+    const months = [];
+    let lastMonth = "";
+    for (let week=0; week<weeks; week++) {
+      const dt = calendar[week*7]?.date;
+      if (!dt) continue;
+      const name = new Date(dt+"T12:00:00Z").toLocaleDateString("ru-RU",{month:"short",timeZone:"Europe/Moscow"}).replace(".","");
+      if (name !== lastMonth) {
+        months.push(`<span style="grid-column:${week+1}">${escapeHtml(name)}</span>`);
+        lastMonth=name;
+      }
+    }
+    const cells = calendar.map((day,index) => {
+      const count = Number(day.chapters_read)||0;
+      const strength = count===0 ? 0 : count===1 ? 1 : count<=3 ? 2 : count<=6 ? 3 : 4;
+      return `<button type="button" class="zb-calendar-day level-${strength}${Number(day.released_chapters_count)>0?" has-release":""}" data-stats-day="${index}" aria-label="${escapeHtml(dayLabel(day))}" aria-pressed="false" title="${escapeHtml(dayLabel(day))}"></button>`;
+    }).join("");
+    const max = Math.max(1,...monthly.map(day=>Number(day.chapters_read)||0));
+    const bars = monthly.map(day=>`<span class="zb-month-day" title="${escapeHtml(formatStatsDate(day.date))}: ${num(day.chapters_read)}"><i style="height:${Math.max(3,Math.round((Number(day.chapters_read)||0)/max*100))}%"${Number(day.chapters_read)>0?' class="has-reading"':''}></i></span>`).join("");
+    box.innerHTML = `
+      <div class="zb-stats-hero"><strong>${num(data.chapters_read)}</strong><span>Прочитано глав</span></div>
+      <div class="zb-stats-totals">
+        <div><strong>${num(data.novels_started)}</strong><span>Новелл начато</span></div>
+        <div><strong>${num(data.currently_reading)}</strong><span>Сейчас читаю</span></div>
+        <div><strong>${num(data.novels_completed)}</strong><span>Завершено</span></div>
+      </div>
+      <section class="zb-stats-section">
+        <h3>Календарь чтения</h3>
+        ${calendar.length ? `<div class="zb-calendar-layout"><div class="zb-calendar-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="zb-calendar-main"><div class="zb-calendar-months" style="--weeks:${weeks}">${months.join("")}</div><div class="zb-calendar-grid" style="--weeks:${weeks}">${cells}</div></div></div>
+        <div class="zb-calendar-legend"><span>Чтение</span><span><i class="level-0"></i> Нет</span><span><i class="level-1"></i> 1</span><span><i class="level-3"></i> Больше</span><span><i class="level-0 has-release"></i> Новые главы</span></div>
+        <p class="zb-calendar-detail" data-stats-day-detail aria-live="polite"></p>` : '<p class="zb-calendar-detail">Пока нет истории чтения</p>'}
+      </section>
+      <div class="zb-stats-line"><span>Личный рекорд</span><strong>${escapeHtml(countLabel(data.personal_record_chapters,["глава","главы","глав"]))} <small>за день</small></strong></div>
+      <section class="zb-stats-section zb-month-section"><h3>Прочитано за месяц</h3><div class="zb-month-content"><strong>${num(data.month_chapters_read)}</strong><div class="zb-month-chart" role="img" aria-label="Прочитано за текущий месяц по дням">${bars}</div></div></section>
+      <div class="zb-stats-line"><div><b>Хвостики</b><small>Непрочитанные главы</small></div><div><strong>${escapeHtml(countLabel(data.unread_available_chapters,["глава","главы","глав"]))}</strong><small>в ${num(data.novels_with_unread_chapters)} новеллах</small></div></div>
+      <div class="zb-stats-line"><div><b>В ожидании продолжения</b><small>Все доступные главы прочитаны</small></div><strong>${escapeHtml(countLabel(data.novels_awaiting_updates,["новелла","новеллы","новелл"]))}</strong></div>
+      <div class="zb-stats-line zb-stats-last"><span>Последнее чтение</span><b>${escapeHtml(formatStatsDate(data.last_read_at))}</b></div>`;
+    function selectDay(index) {
+      const day=calendar[index], detail=box.querySelector("[data-stats-day-detail]");
+      if (!day || !detail) return;
+      box.querySelectorAll("[data-stats-day]").forEach(cell=>cell.setAttribute("aria-pressed",String(Number(cell.dataset.statsDay)===index)));
+      detail.textContent=dayLabel(day);
+    }
+    box.querySelectorAll("[data-stats-day]").forEach(cell=>cell.addEventListener("click",()=>selectDay(Number(cell.dataset.statsDay))));
+    if (calendar.length) selectDay(calendar.length-1);
   }
   async function loadPersonalStats(force) {
     const box = document.querySelector("[data-zb-personal-stats]");
@@ -230,17 +298,11 @@
       if (!response.ok) throw new Error(data.detail || "Не удалось получить статистику");
       personalStatsLoaded = true;
       if (data && data.admin_preview) {
-        box.innerHTML = `<div class="zb-subscription-status zb-subscription-status-active"><div><span>Режим администратора</span><strong>Статистика отключена</strong></div><div class="zb-subscription-status-meta"><span>Тестовое чтение через браузер не влияет на реальные показатели канала.</span></div></div>`;
+        renderPersonalStats(box,data);
+        box.insertAdjacentHTML("afterbegin",'<p class="zb-calendar-detail">Режим администратора: тестовое чтение не записывается.</p>');
         return;
       }
-      box.innerHTML = `
-        <div class="zb-personal-stats-grid">
-          <article class="zb-personal-stat zb-personal-stat-main"><span>Прочитано глав</span><strong>${Number(data.chapters_read || 0).toLocaleString("ru-RU")}</strong></article>
-          <article class="zb-personal-stat"><span>Новелл начато</span><strong>${Number(data.novels_started || 0).toLocaleString("ru-RU")}</strong></article>
-          <article class="zb-personal-stat"><span>Сейчас читаю</span><strong>${Number(data.currently_reading || 0).toLocaleString("ru-RU")}</strong></article>
-          <article class="zb-personal-stat"><span>Завершено</span><strong>${Number(data.novels_completed || 0).toLocaleString("ru-RU")}</strong></article>
-        </div>
-        <div class="zb-personal-stats-foot"><span>Последнее чтение</span><strong>${escapeHtml(formatStatsDate(data.last_read_at))}</strong></div>`;
+      renderPersonalStats(box, data);
     } catch (error) {
       box.innerHTML = `<div class="zb-subscription-empty"><strong>Не удалось загрузить статистику</strong><span>${escapeHtml(error && error.message ? error.message : "Попробуйте ещё раз.")}</span><button type="button" class="zb-access-retry" data-zb-stats-retry>Повторить</button></div>`;
     } finally {
@@ -370,7 +432,7 @@
       loadSubscriptionSummary(false);
 
     }
-    if (tab === "stats") loadPersonalStats(false);
+    if (tab === "stats") loadPersonalStats(true);
   }
   function bindSheet(overlay) {
     overlay.addEventListener("keydown", function (event) {

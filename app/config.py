@@ -72,6 +72,7 @@ class Settings:
     supabase_url: str = _env("SUPABASE_URL").rstrip("/")
     supabase_service_key: str = _env("SUPABASE_SERVICE_KEY") or _env("SUPABASE_KEY")
     telegram_bot_token: str = _env("TELEGRAM_BOT_TOKEN")
+    miniapp_telegram_link: str = _env("MINIAPP_TELEGRAM_LINK", "https://t.me/reader_miniapp_bot")
     sync_token: str = _env("SYNC_TOKEN")
     admin_token: str = _env("ADMIN_TOKEN")
     reader_preview_token: str = _env("READER_PREVIEW_TOKEN")

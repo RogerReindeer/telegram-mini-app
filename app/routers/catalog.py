@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import logging
+import re
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..config import settings
+from ..utils import parse_chapter_id
 
 from ..services.access import (
     access_copy,
@@ -33,6 +36,15 @@ from ..services.telegraph import fetch_chapter_content
 
 
 logger = logging.getLogger("zefirki.catalog")
+
+
+def chapter_share_link(chapter_id: str) -> str:
+    base = settings.miniapp_telegram_link.rstrip("/")
+    if not re.fullmatch(r"https://t\.me/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)?",base):
+        return ""
+    if not re.fullmatch(r"[0-9]+-[0-9]+(?:-[0-9]+)?",chapter_id) or not parse_chapter_id(chapter_id):
+        return ""
+    return base+"?"+urlencode({"startapp":"chapter_"+chapter_id})
 
 
 def _counter_recovery_novel_ids(novels: list[dict]) -> list[str]:
@@ -127,6 +139,10 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         # В Telegram Mini App не нужен промежуточный экран "загружается":
         # корень сразу ведёт в библиотеку. Шаблон index.html остаётся только
         # как безопасный HTML fallback для ошибок приложения.
+        launch = request.query_params.get("tgWebAppStartParam") or request.query_params.get("startapp") or ""
+        match = re.fullmatch(r"chapter_([0-9]+-[0-9]+(?:-[0-9]+)?)", launch)
+        if match and len(match[1]) <= 64 and parse_chapter_id(match[1]):
+            return RedirectResponse(url="/chapter/"+match[1]+"?shared=1", status_code=307)
         return RedirectResponse(url="/library", status_code=307)
 
     @router.get("/library")
@@ -193,12 +209,17 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         })
 
     @router.get("/chapter/{chapter_id}")
-    def chapter(request: Request, chapter_id: str):
+    def chapter(request: Request, chapter_id: str, shared: bool = False):
         viewer = public_viewer(viewer_from_request(request))
         if not _viewer_can_use_app(viewer):
             return access_gate(request, viewer)
         raw_chapter = get_chapter_by_id(chapter_id, fresh=True)
         if not raw_chapter:
+            parsed = parse_chapter_id(chapter_id) if shared and len(chapter_id) <= 64 else None
+            if parsed:
+                novel = get_novel_by_id(str(parsed["novel_id"]), fresh=True)
+                if _novel_is_reader_visible(novel):
+                    return RedirectResponse(url="/novel/"+str(novel.get("slug") or novel.get("code")), status_code=303)
             raise HTTPException(status_code=404, detail="Chapter not found")
         raw_novel = get_novel_by_id(str(raw_chapter.get("novel_id")), fresh=True)
         # MiniAppVisible is the source of truth for whether a novel exists in
@@ -223,6 +244,8 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
         profile = viewer_fast_access_profile(viewer, int(raw_chapter.get("novel_id") or 0) or None)
         access_decision = decide_chapter_access(raw_chapter, raw_novel, profile)
         decision = access_decision
+        if shared and not decision.allowed:
+            return RedirectResponse(url="/novel/"+str(raw_novel.get("slug") or raw_novel.get("code")), status_code=303)
         prepared_chapter = prepare_chapter_for_access_template(raw_chapter, raw_novel, profile)
         prepared_novel = prepare_novel_for_template(raw_novel)
         info = get_chapter_index_info_for_access(raw_chapters, chapter_id, raw_novel, profile)
@@ -241,6 +264,7 @@ def create_catalog_router(*, templates: Jinja2Templates, app_title: str) -> APIR
             "viewer": viewer,
             "novel": prepared_novel,
             "chapter": prepared_chapter,
+            "chapter_share_url": chapter_share_link(chapter_id),
             "chapter_index": info.get("chapter_index", 0),
             "available_chapters": info.get("available_chapters", 0),
             "is_locked": not decision.allowed,

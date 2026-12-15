@@ -380,3 +380,25 @@ test('iOS fullscreen reserves native controls before inset events, survives alre
   assert.match(layout,/--app-safe-top: max\(96px, var\(--app-native-safe-top\)\)/);
   assert.match(layout,/--tg-content-safe-area-inset-top/);
 });
+
+test('launcher routes shared chapters, keeps launch fragment and rejects injected path', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../launcher/index.html'), 'utf8');
+  const code = source.slice(source.indexOf('      function chapterLaunchId()'), source.indexOf('      async function isBackendReady()'));
+  function target(pathname, search='', hash='', telegram={}) {
+    const location={pathname,search,hash,origin:'https://launcher.test'};
+    const context={window:{location,Telegram:{WebApp:telegram}},location,URL,URLSearchParams,BACKEND_ORIGIN:'https://reader.test'};
+    return new URL(vm.runInNewContext(code+'\nbuildTargetUrl()',context));
+  }
+  let url=target('/', '', '#tgWebAppData='+encodeURIComponent('start_param=chapter_3-52-2&auth_date=1'));
+  assert.equal(url.pathname,'/chapter/3-52-2');
+  assert.equal(url.searchParams.get('shared'),'1');
+  assert.ok(url.hash.includes('auth_date'));
+  url=target('/index.html','?startapp=chapter_1-0');
+  assert.equal(url.pathname,'/chapter/1-0');
+  assert.equal(url.searchParams.get('shared'),'1');
+  url=target('/chapter/1-3','?shared=1');
+  assert.equal(url.searchParams.get('shared'),'1');
+  assert.equal(target('/','?startapp=chapter_1-2%2F..%2Fsecret').pathname,'/library');
+  assert.equal(target('/','', '', {initDataUnsafe:{start_param:'chapter_2-3'}}).pathname,'/chapter/2-3');
+  assert.equal(target('/').pathname,'/library');
+});

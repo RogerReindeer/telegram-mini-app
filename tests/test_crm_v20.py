@@ -128,7 +128,7 @@ def test_render_metadata_counts_parts_and_never_exposes_locked_url():
     assert get_chapter_index_info_for_access(rows,"1-30-2",b,profile)=={"chapter_index":2,"available_chapters":2}
     items=prepare_library_novels_for_access([adapt_novel_from_db(b)],rows,{"__fast_access_profile":profile},complete_chapter_snapshot=True)
     assert items[0]["available_chapters_count"]==2 and items[0]["keeper_chapters_count"]==3
-    assert "Бесплатный предел: 30" in items[0]["crm_access_summary"]
+    assert items[0]["crm_v20"] and items[0]["library_access_label"] == "🔒 Ознакомительный доступ — до 30 главы"
 
 def test_health_only_advertises_after_migration(monkeypatch):
     monkeypatch.setattr(sync,"supabase_ready",lambda:True)

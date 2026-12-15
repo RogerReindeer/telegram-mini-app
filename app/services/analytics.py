@@ -9,7 +9,9 @@ as status data instead of bubbling into user-facing routes.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from calendar import monthrange
 import json
 from typing import Any
 
@@ -141,85 +143,144 @@ def record_analytics_event(telegram_user_id: int, payload: dict[str, Any]) -> di
         return {"status": "degraded", "stored": False, "detail": str(error)[:240]}
 
 
-def personal_reading_stats(telegram_user_id: int) -> dict[str, Any]:
-    """Return user-facing reading counters from durable progress tables."""
+MOSCOW = ZoneInfo("Europe/Moscow")
+
+
+def _reading_activity(events, release_counts, today):
+    first = {}
+    for row in events:
+        key = clean_value(row.get("chapter_id"))
+        parsed = _parse_dt(row.get("created_at"))
+        if key and parsed and parsed.astimezone(MOSCOW).date() <= today:
+            if key not in first or parsed < first[key]:
+                first[key] = parsed
+    days = Counter(value.astimezone(MOSCOW).date() for value in first.values())
+    start = today - timedelta(days=today.weekday() + 77)
+    calendar = []
+    for offset in range((today-start).days+1):
+        day = start + timedelta(days=offset)
+        calendar.append({"date":day.isoformat(),"chapters_read":days[day],
+                         "released_chapters_count":release_counts[day]})
+    record = max(days.values(), default=0)
+    record_day = min((day for day,count in days.items() if count==record),default=None)
+    month = [{"date":today.replace(day=n).isoformat(),"chapters_read":days[today.replace(day=n)]}
+             for n in range(1,monthrange(today.year,today.month)[1]+1)]
+    return {"reading_calendar":calendar,"personal_record_chapters":record,
+            "personal_record_date":record_day.isoformat() if record_day else "",
+            "month_chapters_read":sum(day["chapters_read"] for day in month),
+            "month_daily_reading":month}
+
+
+def _current_catalog_activity(current_ids, read_ids, viewer, today):
+    from . import crm_v20
+    from .catalog import get_all_novels, get_chapters_for_novel_ids
+    from .access import decide_chapter_access
+    from .auth import viewer_fast_access_profile
+    from .reader import normalize_translation_status
+    releases = Counter()
+    tails = waiting = novels_with_tails = 0
+    if not current_ids or not viewer:
+        return releases,tails,novels_with_tails,waiting
+    # The signed session already contains the checked role. Do not trigger an
+    # additional Telegram membership request when the statistics tab opens.
+    profile = viewer_fast_access_profile(viewer)
+    if not profile.get("app_access"):
+        return releases,tails,novels_with_tails,waiting
+    role = profile.get("role","guest")
+    index = {"guest":0,"traveler":1,"keeper":2}.get(role)
+    if index is None:
+        return releases,tails,novels_with_tails,waiting
+    novels = {to_int(n.get("novel_id") or n.get("id"),0):n
+              for n in get_all_novels() if n.get("crm_active") is not False
+              and n.get("miniapp_visible",n.get("is_visible",True)) is not False
+              and to_int(n.get("novel_id") or n.get("id"),0) in current_ids}
+    if not novels:
+        return releases,tails,novels_with_tails,waiting
+    grouped = defaultdict(dict)
+    for row in get_chapters_for_novel_ids(list(novels)):
+        nid = to_int(row.get("novel_id"),0)
+        key = clean_value(row.get("chapter_id"))
+        if key and nid in novels and row.get("crm_active") is not False:
+            grouped[nid][key] = row
+    for nid,novel in novels.items():
+        if not crm_v20.valid_policy(novel) or not novel.get("crm_snapshot_id"):
+            continue
+        ongoing = normalize_translation_status(novel.get("status"),novel.get("translation_status")) == "in_progress"
+        entries = grouped[nid]
+        available=set(); future=False; has_read=False; observed_main=set()
+        for key,row in entries.items():
+            if not crm_v20.snapshot_matches(row,novel) or not crm_v20.flags_valid(row,novel):
+                continue
+            has_read |= key in read_ids
+            no = crm_v20.source_number(row)
+            if no is not None and not row.get("is_extra"):
+                observed_main.add(no)
+            decision = decide_chapter_access(row,novel,dict(profile,novel_id=nid))
+            if decision.allowed:
+                available.add(key)
+                dates=[row.get("main_release_date")]
+                if role=="keeper":
+                    dates.append(row.get("early_access_release_date"))
+                confirmed=[d for d in dates if isinstance(d,str) and d <= today.isoformat()]
+                if confirmed:
+                    try:
+                        releases[date.fromisoformat(min(confirmed))]+=1
+                    except ValueError:
+                        pass
+            elif crm_v20.eligible_roles(row,novel)[index]:
+                dates=[row.get("main_release_date")]
+                if role=="keeper":
+                    dates.append(row.get("early_access_release_date"))
+                if any(isinstance(d,str) and d > today.isoformat() for d in dates) or ongoing:
+                    future=True
+        unread = available-read_ids
+        if unread:
+            tails+=len(unread); novels_with_tails+=1
+        elif has_read:
+            # Ongoing stories may not yet have a row for every future chapter.
+            # A gap beyond the published original numbers must be permitted by
+            # the same CRM policy, not inferred from a paid/locked remainder.
+            highest=max(observed_main,default=0)
+            potential = min(novel["main_chapters"],novel[crm_v20.LIMITS[index]])
+            if ongoing and highest < potential:
+                probe={"source_chapter_no":highest+1,"is_extra":False}
+                future |= crm_v20.eligible_roles(probe,novel)[index]
+            if future:
+                waiting+=1
+    return releases,tails,novels_with_tails,waiting
+
+
+def personal_reading_stats(telegram_user_id: int, viewer: dict | None = None) -> dict[str, Any]:
+    """Personal totals and calendar, with one first completion per chapter."""
     user_id = to_int(telegram_user_id, 0)
-    if user_id <= 0:
-        return {
-            "chapters_opened": 0,
-            "chapters_read": 0,
-            "chapters_finished": 0,
-            "novels_started": 0,
-            "novels_completed": 0,
-            "currently_reading": 0,
-            "last_read_at": "",
-        }
-
-    progress_rows = db_select(
-        "user_chapter_progress",
-        select="novel_id,chapter_id,progress_percent,completed,last_read_at",
-        filters={"telegram_user_id": f"eq.{user_id}"},
-        order="last_read_at.desc",
-    )
-    state_rows = db_select(
-        "user_novel_state",
-        select="novel_id,is_reading,is_finished,last_read_at,updated_at",
-        filters={"telegram_user_id": f"eq.{user_id}"},
-        order="updated_at.desc",
-    )
-
-    opened_chapter_ids = {
-        clean_value(row.get("chapter_id"))
-        for row in progress_rows
-        if clean_value(row.get("chapter_id"))
-    }
-    read_chapter_ids = {
-        clean_value(row.get("chapter_id"))
-        for row in progress_rows
-        if clean_value(row.get("chapter_id"))
-        and (bool(row.get("completed")) or to_float(row.get("progress_percent"), 0.0) >= 0.9)
-    }
-    progress_novel_ids = {
-        to_int(row.get("novel_id"), 0)
-        for row in progress_rows
-        if to_int(row.get("novel_id"), 0) > 0
-    }
-    state_novel_ids = {
-        to_int(row.get("novel_id"), 0)
-        for row in state_rows
-        if to_int(row.get("novel_id"), 0) > 0 and (row.get("is_reading") or row.get("is_finished"))
-    }
-    completed_novel_ids = {
-        to_int(row.get("novel_id"), 0)
-        for row in state_rows
-        if to_int(row.get("novel_id"), 0) > 0 and bool(row.get("is_finished"))
-    }
-    currently_reading_ids = {
-        to_int(row.get("novel_id"), 0)
-        for row in state_rows
-        if to_int(row.get("novel_id"), 0) > 0 and bool(row.get("is_reading")) and not bool(row.get("is_finished"))
-    }
-
-    last_read_at = ""
-    candidates = [
-        clean_value(row.get("last_read_at")) or clean_value(row.get("updated_at"))
-        for row in [*progress_rows, *state_rows]
-    ]
-    parsed = [(value, _parse_dt(value)) for value in candidates if value]
-    parsed = [item for item in parsed if item[1] is not None]
-    if parsed:
-        last_read_at = max(parsed, key=lambda item: item[1])[0]
-
-    return {
-        "chapters_opened": len(opened_chapter_ids),
-        "chapters_read": len(read_chapter_ids),
-        # Backward-compatible alias for clients from v226-v236.
-        "chapters_finished": len(read_chapter_ids),
-        "novels_started": len(progress_novel_ids | state_novel_ids),
-        "novels_completed": len(completed_novel_ids),
-        "currently_reading": len(currently_reading_ids),
-        "last_read_at": last_read_at,
-    }
+    today = datetime.now(MOSCOW).date()
+    progress_rows = state_rows = events = []
+    if user_id > 0:
+        filters={"telegram_user_id": f"eq.{user_id}"}
+        progress_rows=db_select("user_chapter_progress",select="novel_id,chapter_id,progress_percent,completed,last_read_at",
+                                filters=filters,order="last_read_at.desc,chapter_id.asc")
+        state_rows=db_select("user_novel_state",select="novel_id,is_reading,is_finished,last_read_at",
+                             filters=filters,order="novel_id.asc")
+        events=db_select("analytics_events",select="chapter_id,created_at,event_id",
+                         filters={**filters,"event_name":"eq.chapter_complete","chapter_id":"not.is.null"},
+                         order="created_at.asc,event_id.asc")
+    opened={clean_value(row.get("chapter_id")) for row in progress_rows if clean_value(row.get("chapter_id"))}
+    read={clean_value(row.get("chapter_id")) for row in progress_rows if clean_value(row.get("chapter_id"))
+          and (row.get("completed") is True or to_float(row.get("progress_percent"),0)>=.9)}
+    progress_novels={to_int(row.get("novel_id"),0) for row in progress_rows}-{0}
+    started={to_int(row.get("novel_id"),0) for row in state_rows if row.get("is_reading") or row.get("is_finished")}-{0}
+    completed={to_int(row.get("novel_id"),0) for row in state_rows if row.get("is_finished")}-{0}
+    current={to_int(row.get("novel_id"),0) for row in state_rows if row.get("is_reading") and not row.get("is_finished")}-{0}
+    progress_novels,started,completed,current = ({nid for nid in ids if nid>0} for ids in (progress_novels,started,completed,current))
+    parsed=[(row.get("last_read_at"),_parse_dt(row.get("last_read_at"))) for row in progress_rows]
+    last=max((item for item in parsed if item[1]),key=lambda item:item[1],default=("",None))[0]
+    releases,tails,tail_novels,waiting=_current_catalog_activity(current,read,viewer,today)
+    return {"chapters_opened":len(opened),"chapters_read":len(read),"chapters_finished":len(read),
+            "novels_started":len(progress_novels|started),"novels_completed":len(completed),
+            "currently_reading":len(current),"last_read_at":last,
+            **_reading_activity(events,releases,today),
+            "unread_available_chapters":tails,"novels_with_unread_chapters":tail_novels,
+            "novels_awaiting_updates":waiting}
 
 
 def _event_users(events: list[dict[str, Any]], start: datetime) -> set[int]:

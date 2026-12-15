@@ -596,13 +596,7 @@ def prepare_novel_for_template(novel: dict) -> dict:
         and normalize_title_for_compare(short_title) == normalize_title_for_compare(full_title)
     )
 
-    if explicit_full_title:
-        library_secondary_title = english_title if short_equals_full else full_title
-    else:
-        # После синхронизации title_en уже содержит ровно ту вторую строку,
-        # которая нужна карточке. Не пытаемся показывать английское название
-        # в остальных случаях.
-        library_secondary_title = stored_secondary_title
+    library_secondary_title = full_title if not short_equals_full and re.search(r"[А-Яа-яЁё]",full_title) else ""
 
     tag_items = prepare_tag_items(tags)
     library_tag_items = prepare_tag_items(library_tags)
@@ -852,6 +846,7 @@ def prepare_chapter_for_access_template(
     if crm_v20.is_v20_context(chapter, novel):
         item.update(
             is_extra=chapter_is_extra(chapter),
+            extra_marker={"subscription":"🎁","restricted":"🔒"}.get(crm_extra_category(chapter,novel),"") if chapter_is_extra(chapter) and crm_v20.snapshot_matches(chapter,novel) else "",
             toc_date_label="" if decision.allowed else (f"План: {format_toc_date(decision.release_date)}" if decision.release_date else decision.label),
             toc_date_icon="" if decision.allowed else "🔒",
             toc_date_class="chapter-access-date-open" if decision.allowed else "chapter-access-date-locked",
@@ -890,6 +885,7 @@ def prepare_chapter_for_access_template(
         )
 
     item["is_extra"] = chapter_is_extra(chapter)
+    item["extra_marker"] = "🎁" if item["is_extra"] else ""
     if item["is_extra"] and not decision.allowed:
         date_label = "По подписке" if decision.status == "extra_subscription_required" else (f"По подписке · {format_toc_date(decision.release_date)}" if decision.release_date else decision.label)
         date_icon = "🔒"
@@ -1100,6 +1096,83 @@ def source_backed_access_counts_for_profile(
     return counts
 
 
+def crm_extra_category(chapter: dict, novel: dict) -> str:
+    """One category per extra, never grant rights from publication policy."""
+    flags = crm_v20.flags_for_read(chapter, novel)
+    if flags[0]:
+        return "free"
+    if flags[1] or flags[2]:
+        return "subscription"
+    if crm_v20.valid_policy(novel) and not any(crm_v20.eligible_roles(chapter, novel)):
+        return "restricted"
+    return "unclassified"
+
+
+def library_crm_metadata(novel, chapters, profile):
+    result = {"crm_v20":True, "library_access_label":""}
+    model=novel.get("publication_model")
+    if crm_v20.is_mini(novel):
+        result["library_access_label"]="🧲 Мини-новелла"
+    elif model=="gift":
+        result["library_access_label"]="Подарок подписчикам"
+    elif model=="locked":
+        limit=novel.get("free_limit")
+        result["library_access_label"]=(f"🔒 Ознакомительный доступ — до {limit} главы" if crm_v20.is_integer(limit) and limit>0 else "🔒 Ограниченный доступ" if limit==0 else "🔒 Ознакомительный доступ")
+    groups={key:{"total":0,"available":0} for key in ("free","subscription","restricted","unclassified")}
+    seen=set()
+    for row in chapters:
+        key=chapter_code_value(row)
+        if not key or key in seen or not chapter_is_extra(row) or not crm_v20.snapshot_matches(row,novel):
+            continue
+        seen.add(key)
+        group=groups[crm_extra_category(row,novel)]
+        group["total"]+=1
+        group["available"]+=int(decide_chapter_access(row,novel,profile).allowed)
+    for category,group in groups.items():
+        result[category+"_extras_count"]=group["total"]
+        result[category+"_extras_available_count"]=group["available"]
+    labels=[]
+    free,subscription,restricted,unknown=(groups[k] for k in ("free","subscription","restricted","unclassified"))
+    if free["total"]: labels.append(f"Экстры: {free['available']}/{free['total']}")
+    if subscription["total"]: labels.append(f"🎁 {'Экстры: ' if not free['total'] else ''}{subscription['available']}/{subscription['total']}")
+    if restricted["total"]: labels.append("🔒 Экстры")
+    if unknown["total"]: labels.append(f"Экстры: {unknown['available']}/{unknown['total']}")
+    result["library_extra_labels"]=labels
+    result["crm_extras_count"]=len(seen)
+    result["crm_original_count"]=novel.get("translated_original_chapters")
+    result["crm_publication_rows_count"]=len(chapters)
+    return result
+
+
+def subscription_catalog_benefits(novels, chapters):
+    """Public, role-scoped catalog entitlements; no viewer-specific grants."""
+    by_id={clean_value(n.get("novel_id") or n.get("id")):n for n in novels
+           if n.get("crm_active") is not False and n.get("miniapp_visible",n.get("is_visible",True)) is not False}
+    result={role:{"novels":0,"extras":0,"early_chapters":0} for role in ("traveler","keeper")}
+    gift_ids={role:set() for role in result}
+    extra_ids={role:set() for role in result}
+    early=set()
+    for row in chapters:
+        novel=by_id.get(clean_value(row.get("novel_id")))
+        cid=chapter_code_value(row)
+        if not novel or not cid or not crm_v20.snapshot_matches(row,novel): continue
+        free,traveler,keeper=crm_v20.flags_for_read(row,novel)
+        # flags_for_read uses the exact same snapshot/policy/source checks as
+        # decide_chapter_access. The latter is the final authority.
+        for role,flag in (("traveler",traveler),("keeper",keeper)):
+            if not flag or not decide_chapter_access(row,novel,{"role":role,"app_access":True}).allowed: continue
+            if novel.get("publication_model")=="gift":
+                gift_ids[role].add(clean_value(novel.get("novel_id") or novel.get("id")))
+            elif row.get("is_extra") is True and not free:
+                extra_ids[role].add(cid)
+            elif role=="keeper" and row.get("is_extra") is False and not traveler:
+                early.add(cid)
+    for role in result:
+        result[role].update(novels=len(gift_ids[role]),extras=len(extra_ids[role]))
+    result["keeper"]["early_chapters"]=len(early)
+    return result
+
+
 def prepare_library_novels_for_access(
     novels: list[dict], chapters: list[dict], viewer: dict[str, Any] | None,
     *, complete_chapter_snapshot: bool = False,
@@ -1116,7 +1189,7 @@ def prepare_library_novels_for_access(
     for novel in novels:
         # MiniAppVisible is the sole catalogue-visibility switch.  Hidden rows
         # may remain stored in Supabase, but they never reach the library.
-        if novel.get("miniapp_visible", novel.get("is_visible", True)) is False:
+        if novel.get("crm_active") is False or novel.get("miniapp_visible", novel.get("is_visible", True)) is False:
             continue
         novel_id_text = clean_value(novel.get("novel_id") or novel.get("id"))
         novel_id = to_int(novel_id_text, 0) or None
@@ -1155,19 +1228,9 @@ def prepare_library_novels_for_access(
                 )
             )
 
-        if crm_v20.is_v20_context(novel=novel):
-            extras = [row for row in novel_chapters if chapter_is_extra(row)]
-            available_extras = sum(decide_chapter_access(row, novel, profile).allowed for row in extras)
-            model = "🧲 Mini" if crm_v20.is_mini(novel) else {
-                "gradual": "🌱 Постепенно бесплатно", "locked": "🔒 Частичный доступ", "gift": "🎁 По подписке"
-            }.get(novel.get("publication_model"), "Доступ уточняется")
-            limit = novel.get("free_limit")
-            prepared["crm_access_summary"] = f"{model} · Бесплатный предел: {limit if limit is not None else 'уточняется'} · Вам доступно: {prepared['available_chapters_count']}"
-            if extras:
-                prepared["crm_access_summary"] += f" · 🎁 Экстры: {available_extras}/{len(extras)}"
-            prepared["crm_original_count"] = novel.get("translated_original_chapters")
-            prepared["crm_publication_rows_count"] = len(novel_chapters)
-            prepared["crm_extras_count"] = len(extras)
+        prepared["crm_v20"] = crm_v20.is_v20_context(novel=novel)
+        if prepared["crm_v20"]:
+            prepared.update(library_crm_metadata(novel,novel_chapters,profile))
         prepared["viewer_has_book_access"] = can_view_novel_for_profile(novel, profile)
         prepared["viewer_has_full_book_access"] = bool(profile.get("has_full_book_access"))
         finalize_novel_access_summary(prepared)

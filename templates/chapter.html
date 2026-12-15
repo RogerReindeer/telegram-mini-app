@@ -19,8 +19,9 @@
       <a class="reader-floating-button reader-floating-toc" href="/novel/{{ novel.slug }}" aria-label="К оглавлению" title="К оглавлению">📖</a>
       <a class="reader-floating-button reader-floating-prev" {% if previous_chapter %}href="/chapter/{{ previous_chapter.chapter_id }}"{% else %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Предыдущая глава" title="Предыдущая глава">‹</a>
       <a class="reader-floating-button reader-floating-next is-primary" {% if next_chapter %}href="/chapter/{{ next_chapter.chapter_id }}"{% else %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Следующая глава" title="Следующая глава">›</a>
+      {% if chapter_share_url %}<button type="button" class="reader-floating-button reader-share-button" data-chapter-share="{{ chapter_share_url }}" title="Поделиться главой" aria-label="Поделиться главой">↗</button>{% endif %}
     </nav>
-    <header class="chapter-header"><h1>{% if chapter.is_extra %}<span title="Экстра">🎁</span> {% endif %}{{ chapter.display_title }}</h1><div class="chapter-subtitle"><span class="meta-pill">{{ novel.display_title }}</span><span class="meta-pill">{{ chapter.access_label }}</span></div></header>
+    <header class="chapter-header"><h1>{% if chapter.extra_marker %}<span title="Экстра">{{ chapter.extra_marker }}</span> {% endif %}{{ chapter.display_title }}</h1><div class="chapter-subtitle"><span class="meta-pill">{{ novel.display_title }}</span><span class="meta-pill">{{ chapter.access_label }}</span></div></header>
     <section class="chapter-content-shell {% if is_locked %}chapter-content-shell-preview{% endif %}">
       {% if reader_fox %}<img class="chapter-side-fox" src="{{ reader_fox }}" alt="Лисичка" data-fox referrerpolicy="no-referrer">{% endif %}
       {% if not is_locked %}
@@ -133,6 +134,7 @@
   <script>window.ZEFIRKI_FOX = {{ fox | tojson }}; window.ZEFIRKI_VIEWER = {{ viewer | tojson }};</script>
   <script src="{{ static_url('settings.js') }}"></script>
   <script src="{{ static_url('settings-panel.js') }}"></script>
+  <script src="{{ static_url('chapter-share.js') }}"></script>
   <script src="{{ static_url('reader-experience.js') }}"></script>
   
 </body>
