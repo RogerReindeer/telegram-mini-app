@@ -172,7 +172,7 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
             continue
         progress_chapters.extend(db_select(
             "chapters",
-            filters={"chapter_id": postgrest_in_filter(batch)},
+            filters={"chapter_id": postgrest_in_filter(batch), "crm_active": "eq.true"},
         ))
 
     for chapter in progress_chapters:
@@ -188,10 +188,10 @@ def get_user_state_rows(telegram_user_id: int) -> dict[str, Any]:
         if not batch:
             continue
         numeric_filter = "in.(" + ",".join(str(value) for value in batch) + ")"
-        novels.extend(db_select("novels", filters={"novel_id": numeric_filter}))
+        novels.extend(db_select("novels", filters={"novel_id": numeric_filter, "crm_active": "eq.true"}))
         chapters.extend(db_select(
             "chapters",
-            filters={"novel_id": numeric_filter},
+            filters={"novel_id": numeric_filter, "crm_active": "eq.true"},
             order="novel_id.asc,chapter_no.asc",
         ))
 
@@ -365,6 +365,7 @@ def save_user_progress(telegram_user_id: int, payload: dict[str, Any]) -> dict[s
         filters={
             "chapter_id": f"eq.{chapter_id}",
             "novel_id": f"eq.{novel_id}",
+            "crm_active": "eq.true",
         },
         limit=1,
     )

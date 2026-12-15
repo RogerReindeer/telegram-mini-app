@@ -887,8 +887,8 @@ def _guard_full_snapshot_prune(novels: list[dict[str, Any]], chapters: list[dict
     if payload.get("allow_large_prune") is True:
         return {"checked": True, "override": True}
 
-    existing_novels = db_select("novels", select="novel_id")
-    existing_chapters = db_select("chapters", select="chapter_id")
+    existing_novels = db_select("novels", select="novel_id", filters={"crm_active": "eq.true"})
+    existing_chapters = db_select("chapters", select="chapter_id", filters={"crm_active": "eq.true"})
     incoming_novel_ids = {to_int(row.get("novel_id"), 0) for row in novels if to_int(row.get("novel_id"), 0) > 0}
     incoming_chapter_ids = {clean_value(row.get("chapter_id")) for row in chapters if clean_value(row.get("chapter_id"))}
 

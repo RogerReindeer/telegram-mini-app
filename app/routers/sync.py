@@ -48,3 +48,23 @@ async def legacy_sync_validate(request: Request):
     require_sync_token(request)
     payload = await read_json_payload(request, max_bytes=SYNC_JSON_BODY_LIMIT_BYTES)
     return build_validation_response(payload)
+
+
+@router.post("/api/sync/session/{action}")
+async def sync_transport_action(action: str, request: Request):
+    import hashlib
+    from ..security import read_limited_body, token_from_request
+    from ..services import sync_transport as transport
+    require_sync_token(request)
+    body = await read_limited_body(request, max_bytes=transport.MAX_REQUEST_BYTES)
+    try:
+        payload = transport.parse_json(body.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError()
+    except (ValueError, UnicodeError, RecursionError):
+        transport.fail(422, "invalid_json")
+    # Same configured sync credential; session_id never authorizes a request.
+    owner = hashlib.sha256(("crm-transport-v1:" + token_from_request(request)).encode("utf-8")).hexdigest()
+    result = await run_in_threadpool(transport.handle, action, payload, hashlib.sha256(body).hexdigest(),
+                                    owner, len(body), getattr(request.state,"request_id",""))
+    return JSONResponse(result)

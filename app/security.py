@@ -173,10 +173,12 @@ async def read_limited_body(request: Request, *, max_bytes: int) -> bytes:
     declared_size = _content_length(request)
     if declared_size is not None and declared_size > limit:
         raise HTTPException(status_code=413, detail="Тело запроса слишком большое")
-    body = await request.body()
-    if len(body) > limit:
-        raise HTTPException(status_code=413, detail="Тело запроса слишком большое")
-    return body
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(status_code=413, detail="Тело запроса слишком большое")
+        body.extend(chunk)
+    return bytes(body)
 
 
 async def read_json_payload(

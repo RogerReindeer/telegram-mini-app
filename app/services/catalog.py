@@ -284,7 +284,7 @@ def adapt_novel_from_db(row: dict) -> dict:
         "tags": miniapp_tags_text,
         # Library chips and library search use only MiniAppSettings.TagsForAppCatalog.
         "library_tags": app_catalog_tags_text,
-        "is_visible": to_bool(row.get("miniapp_visible"), True),
+        "is_visible": to_bool(row.get("miniapp_visible"), True) and row.get("crm_active") is not False,
         "translation_status": clean_value(row.get("status")),
         "sort_order": to_float(row.get("novel_id"), 999999),
         "free_chapters_count": to_int(row.get("free_chapters"), 0),
@@ -320,7 +320,7 @@ def adapt_chapter_from_db(row: dict) -> dict:
         "part_no": clean_value(row.get("part_no")),
         "title": chapter_display_title(row),
         "sort_order": parse_chapter_no_number(row.get("chapter_no")),
-        "is_visible": bool(free_source or premium_source),
+        "is_visible": bool(free_source or premium_source) and row.get("crm_active") is not False,
         "access_level": access_level,
         "traveler_access": traveler_access,
         "traveler_access_source": clean_value(row.get("traveler_access_source")),
@@ -494,7 +494,9 @@ def get_fox() -> dict[str, str]:
 def _load_all_novels_uncached(include_hidden: bool = False) -> list[dict]:
     if not supabase_ready():
         return []
-    filters = None if include_hidden else {"miniapp_visible": "eq.true"}
+    filters = {"crm_active": "eq.true"}
+    if not include_hidden:
+        filters["miniapp_visible"] = "eq.true"
     try:
         rows = db_select("novels", select="*", filters=filters, order="novel_id.asc")
         return [adapt_novel_from_db(row) for row in rows]
@@ -519,7 +521,7 @@ def _load_all_chapters_uncached() -> list[dict]:
     if not supabase_ready():
         return []
     try:
-        rows = db_select("chapters", select="*", order="novel_id.asc,chapter_no.asc")
+        rows = db_select("chapters", select="*", filters={"crm_active": "eq.true"}, order="novel_id.asc,chapter_no.asc")
         return [adapt_chapter_from_db(row) for row in rows]
     except Exception as error:
         print("get_all_chapters error:", error)
@@ -538,7 +540,7 @@ def get_all_chapters() -> list[dict]:
 def _load_novel_by_slug_uncached(slug: str, include_hidden: bool = False) -> dict | None:
     if not supabase_ready():
         return None
-    filters = {"code": f"eq.{slug}"}
+    filters = {"code": f"eq.{slug}", "crm_active": "eq.true"}
     if not include_hidden:
         filters["miniapp_visible"] = "eq.true"
     rows = db_select("novels", select="*", filters=filters, limit=1)
@@ -557,7 +559,7 @@ def get_novel_by_slug(slug: str, include_hidden: bool = False) -> dict | None:
 def _load_novel_chapters_uncached(novel_id: str) -> list[dict]:
     if not supabase_ready():
         return []
-    rows = db_select("chapters", select="*", filters={"novel_id": f"eq.{novel_id}"}, order="chapter_no.asc")
+    rows = db_select("chapters", select="*", filters={"novel_id": f"eq.{novel_id}", "crm_active": "eq.true"}, order="chapter_no.asc")
     return [adapt_chapter_from_db(row) for row in rows]
 
 
@@ -590,7 +592,7 @@ def _load_chapters_for_novel_ids_uncached(novel_ids: list[str]) -> list[dict]:
     rows = db_select(
         "chapters",
         select="*",
-        filters={"novel_id": filter_value},
+        filters={"novel_id": filter_value, "crm_active": "eq.true"},
         order="novel_id.asc,chapter_no.asc",
     )
     return [adapt_chapter_from_db(row) for row in rows]
@@ -613,7 +615,7 @@ def get_chapters_for_novel_ids(novel_ids: list[str | int]) -> list[dict]:
 def _load_chapter_by_id_uncached(chapter_id: str) -> dict | None:
     if not supabase_ready():
         return None
-    rows = db_select("chapters", select="*", filters={"chapter_id": f"eq.{chapter_id}"}, limit=1)
+    rows = db_select("chapters", select="*", filters={"chapter_id": f"eq.{chapter_id}", "crm_active": "eq.true"}, limit=1)
     return adapt_chapter_from_db(rows[0]) if rows else None
 
 
@@ -631,7 +633,7 @@ def get_chapter_by_id(chapter_id: str, *, fresh: bool = False) -> dict | None:
 def _load_novel_by_id_uncached(novel_id: str) -> dict | None:
     if not supabase_ready():
         return None
-    rows = db_select("novels", select="*", filters={"novel_id": f"eq.{novel_id}"}, limit=1)
+    rows = db_select("novels", select="*", filters={"novel_id": f"eq.{novel_id}", "crm_active": "eq.true"}, limit=1)
     return adapt_novel_from_db(rows[0]) if rows else None
 
 

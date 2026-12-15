@@ -11,6 +11,7 @@ from ..config import settings
 from ..database import db_select, supabase_ready
 from ..security import require_admin_token
 from ..services.sync import crm_v20_health
+from ..services.sync_transport import transport_health
 
 router = APIRouter()
 SITE_ROOT = Path(__file__).resolve().parents[2]
@@ -48,8 +49,10 @@ def health() -> JSONResponse:
     # Public CORS is intentional only for this non-sensitive liveness probe.
     # The always-on static launcher uses it to wake a sleeping Render Web Service
     # and waits for the real application before navigating the Telegram WebView.
+    crm = crm_v20_health()
+    transport = transport_health() if 20 in crm.get("supported_sync_schema_versions", []) else {}
     return JSONResponse(
-        {"status": "ok", "version": settings.app_version, **crm_v20_health()},
+        {"status": "ok", "version": settings.app_version, **crm, **transport},
         headers={
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET",
@@ -67,7 +70,7 @@ def ready() -> JSONResponse:
         try:
             # A real PostgREST round trip catches revoked/expired keys and a
             # temporarily unavailable database; an empty catalog is still ready.
-            db_select("novels", select="novel_id", limit=1)
+            db_select("novels", select="novel_id,crm_active", limit=1)
         except Exception:
             database_ready = False
     is_ready = not missing and database_ready

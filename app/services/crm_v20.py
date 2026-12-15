@@ -85,7 +85,8 @@ def flags_valid(chapter, novel):
 
 def snapshot_matches(chapter, novel):
     revision = novel.get("crm_snapshot_id")
-    return (type(revision) is int and revision > 0 and revision == chapter.get("crm_snapshot_id")
+    return (novel.get("crm_active") is not False and chapter.get("crm_active") is not False
+            and type(revision) is int and revision > 0 and revision == chapter.get("crm_snapshot_id")
             and bool(clean_value(chapter.get("novel_id")))
             and clean_value(chapter.get("novel_id")) == clean_value(novel.get("novel_id") or novel.get("id")))
 

@@ -83,7 +83,7 @@ def _library_access_chapters(novels: list[dict]) -> list[dict]:
 def _novel_is_reader_visible(novel: dict | None) -> bool:
     if not novel:
         return False
-    return novel.get("miniapp_visible", novel.get("is_visible", True)) is not False
+    return novel.get("crm_active") is not False and novel.get("miniapp_visible", novel.get("is_visible", True)) is not False
 
 
 def _only_visible_novels(novels: list[dict]) -> list[dict]:

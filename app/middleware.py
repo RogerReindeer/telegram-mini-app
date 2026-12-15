@@ -190,6 +190,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         limit = settings.rate_limit_sensitive_max_requests if scope == "sensitive" else settings.rate_limit_public_max_requests
         client_ip = getattr(request.state, "client_ip", None) or client_ip_from_request(request)
         key = f"{scope}:{client_ip}"
+        if request.url.path.startswith("/api/sync/session/"):
+            from .security import token_from_request, constant_time_equals
+            credential = getattr(settings, "sync_token", "")
+            if credential and constant_time_equals(token_from_request(request), credential):
+                key = "crm_transport:authorized"
+                limit = max(240, limit)
         allowed, remaining, retry_after = _rate_limiter.allow(
             key,
             limit=limit,
