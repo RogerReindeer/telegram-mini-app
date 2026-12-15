@@ -402,3 +402,78 @@ test('launcher routes shared chapters, keeps launch fragment and rejects injecte
   assert.equal(target('/','', '', {initDataUnsafe:{start_param:'chapter_2-3'}}).pathname,'/chapter/2-3');
   assert.equal(target('/').pathname,'/library');
 });
+
+function fullscreenHarness({native = true, browser = true, nativeFails = false, nativeVersion = true} = {}) {
+  const { api, context, node } = harness('settings.js', 'initAppFullscreenButton');
+  let enterNative = 0, exitNative = 0, enterBrowser = 0, exitBrowser = 0;
+  let click, timers = new Map(), seq = 0;
+  const events = {};
+  const button = node('[data-app-size-toggle]');
+  button.addEventListener = (name, fn) => { if (name === 'click') click = fn; };
+  button.setAttribute = (name, value) => { button[name] = value; };
+  context.navigator = {userAgent:'Mozilla/5.0 Desktop'};
+  context.document.documentElement = {};
+  context.document.fullscreenEnabled = browser;
+  context.document.documentElement.requestFullscreen = function() {
+    enterBrowser++; context.document.fullscreenElement = this; return Promise.resolve();
+  };
+  context.document.exitFullscreen = function() {
+    exitBrowser++; context.document.fullscreenElement = null; return Promise.resolve();
+  };
+  if (native) {
+    const tg = {
+      platform:'tdesktop', initData:'signed', isFullscreen:false,
+      isVersionAtLeast: () => nativeVersion,
+      onEvent(name, fn) { events[name] = fn; },
+      requestFullscreen() {
+        enterNative++;
+        if (nativeFails) { events.fullscreenFailed({error:'UNSUPPORTED'}); return; }
+        this.isFullscreen = true; events.fullscreenChanged();
+      },
+      exitFullscreen() { exitNative++; this.isFullscreen = false; events.fullscreenChanged(); },
+    };
+    context.window.Telegram = {WebApp:tg};
+  }
+  context.window.setTimeout = cb => { timers.set(++seq, cb); return seq; };
+  context.window.clearTimeout = id => timers.delete(id);
+  context.window.alert = () => {};
+  api.initAppFullscreenButton();
+  return { button, click: () => click(), counts: () => [enterNative, exitNative, enterBrowser, exitBrowser] };
+}
+
+test('fullscreen button prefers native Telegram desktop and toggles corner icons on enter/exit', async () => {
+  const h = fullscreenHarness();
+  assert.equal(h.button.hidden, false);
+  assert.match(h.button.innerHTML, /M9 4H4v5/);
+  await h.click();
+  assert.deepEqual(h.counts(), [1,0,0,0]);
+  assert.equal(h.button['aria-pressed'], 'true');
+  assert.match(h.button.innerHTML, /M4 9h5V4/);
+  await h.click();
+  assert.deepEqual(h.counts(), [1,1,0,0]);
+  assert.equal(h.button['aria-pressed'], 'false');
+});
+
+test('fullscreen button falls back to browser for unsupported Telegram and exits normally', async () => {
+  const h = fullscreenHarness({nativeFails:true});
+  await h.click();
+  await Promise.resolve();
+  assert.deepEqual(h.counts(), [1,0,1,0]);
+  assert.equal(h.button['aria-pressed'], 'true');
+  await h.click();
+  assert.deepEqual(h.counts(), [1,0,1,1]);
+  assert.equal(h.button['aria-pressed'], 'false');
+});
+
+test('browser fullscreen works outside Telegram and old Telegram API is not called', async () => {
+  for (const opts of [{native:false}, {nativeVersion:false}]) {
+    const h = fullscreenHarness(opts);
+    await h.click();
+    assert.deepEqual(h.counts(), [0,0,1,0]);
+    assert.equal(h.button['aria-pressed'], 'true');
+    await h.click();
+    assert.equal(h.button['aria-pressed'], 'false');
+  }
+  const h = fullscreenHarness({native:false,browser:false});
+  assert.equal(h.button.hidden,true);
+});

@@ -13,8 +13,8 @@ def make(id,title,status,chapters,available,cover,tags,secondary=""):
     n["available_chapters_count"]=available
     return finalize_novel_access_summary(n)
 novels=[make(1,"Лотосинка","completed",82,82,"/static/cover-lotus.svg","Слэш\nСянься/Уся\nРомантика\nДворцы/Интриги","The Lotus"),make(2,"Повелитель дворца: длинное название истории о загадочном мастере","in_progress",135,69,"/static/cover-master.svg","Слэш\nДворцы/Интриги\nРомантика","Palace Master"),make(3,"Невеста босса-змея","paused",7,0,"/static/cover-snake.svg","Гет\nМистика\nРомантика"),make(4,"Помощник босса","in_progress",19,12,"","Джен\nСянься/Уся","Помощник властного босса отказывается от работы")]
-novels[0].update(crm_v20=True, library_extra_labels=["🎁 Экстры: 3/3"], crm_original_count=82)
-novels[1].update(crm_v20=True, library_extra_labels=["Экстры: 2/2","🎁 1/3"], crm_original_count=69)
+novels[0].update(crm_v20=True, library_extra_labels=["🎁 Экстры · 🌱 1 из 3 · 📜 3 из 3"], crm_original_count=82)
+novels[1].update(crm_v20=True, library_extra_labels=["Экстры · 2","🎁 Экстры · 🌱 1 из 3 · 📜 3 из 3","🔒 Экстры · 2"], crm_original_count=69)
 novels[3].update(crm_v20=True, library_access_label="🔒 Ознакомительный доступ — до 12 главы", crm_original_count=13)
 chapters=[dict(chapter_id=f"2-{i}",display_title=f"Глава {i}. "+("Тайна древнего павильона" if i%2 else "Неожиданная встреча в саду"),is_available=i<5,is_extra=i==7,extra_marker="🎁" if i==7 else "",is_subscription_chapter=i>=5,is_boosty_chapter=i>=5,toc_date_label="21.12.2026",toc_date_class="is-scheduled",toc_date_icon="🔒",sort_value=i,source_chapter_no=i,volume_no=1,access_label="Открыта") for i in range(1,8)]
 env=Environment(loader=FileSystemLoader(base/'templates'),autoescape=select_autoescape(['html']))
@@ -94,6 +94,8 @@ with sync_playwright() as pw:
             page.locator("[data-chapter-jump=start]").click()
             page.wait_for_function("""() => document.querySelector('#chapterListStart').getBoundingClientRect().top < innerHeight""")
             assert page.locator(".chapter-extra-marker").count() == 1
+            assert page.locator(".novel-toc-counter-extra").count() == 3
+            assert page.locator(".novel-toc-extras").evaluate("""e => {const a=[...e.children].map(c=>c.getBoundingClientRect()); return a.every((r,i)=>i===0||r.top>=a[i-1].bottom-1) && a.every(r=>r.right<=innerWidth+1);}""")
             assert not page.locator("[data-description-extra]").is_visible()
             page.locator("[data-description-toggle]").click()
             assert page.locator("[data-description-extra]").is_visible()
@@ -111,10 +113,24 @@ with sync_playwright() as pw:
             assert page.locator('[data-novel-id="1"] .library-access-extra').first.is_visible()
             assert page.locator('[data-novel-id="1"] .library-access-translated').count()==0
             assert page.locator('[data-novel-id="2"] .library-access-translated').first.is_visible()
-            assert page.locator('[data-novel-id="2"] .library-access-extra').count()==2
+            assert page.locator('[data-novel-id="2"] .library-access-extra').count()==3
+            assert page.locator('[data-novel-id="2"] .library-card-extras').evaluate("""e => {const a=[...e.children].map(c=>c.getBoundingClientRect()); return a.every((r,i)=>i===0||r.top>=a[i-1].bottom-1) && a.every(r=>r.right<=innerWidth+1);}""")
             assert page.locator('[data-novel-id="4"] .library-book-subtitle').first.inner_text()=="Помощник властного босса отказывается от работы"
             assert page.locator('[data-novel-id="4"] .library-book-subtitle').first.is_visible()
             assert page.locator('[data-novel-id="4"] .library-card-tags').first.is_visible()
+            if size[0] == 1280:
+                fullscreen = page.locator("[data-app-size-toggle]")
+                assert fullscreen.is_visible()
+                assert fullscreen.locator("svg path").get_attribute("d").startswith("M9 4H4v5")
+                fullscreen.click()
+                page.wait_for_function("document.fullscreenElement === document.documentElement")
+                assert fullscreen.get_attribute("aria-pressed") == "true"
+                fullscreen.click()
+                page.wait_for_function("!document.fullscreenElement")
+                assert fullscreen.get_attribute("aria-pressed") == "false"
+            if os.environ.get("VISUAL_SMOKE_SCREENSHOTS") and size[0] in (320,390):
+                page.locator('[data-novel-id="2"]').screenshot(path=f'/tmp/{base.name}-{size[0]}-{int(dark)}-extras-card.png')
+
             if os.environ.get('VISUAL_SMOKE_SCREENSHOTS'): page.screenshot(path=f'/tmp/{base.name}-{size[0]}-{int(dark)}-history.png')
 
             page.locator('#librarySearchToggle').click()

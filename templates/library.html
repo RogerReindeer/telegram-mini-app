@@ -313,8 +313,8 @@
                       📜 {{ novel.keeper_chapters_count or 0 }}
                     </span>
                     {% if novel.translation_status != 'completed' %}<span class="library-access-count library-access-translated" title="Переведённые главы из общего количества">⏰ {{ novel.crm_original_count if novel.crm_original_count is defined and novel.crm_original_count is not none else novel.translated_chapters or 0 }} из {{ novel.total_chapters or novel.translated_chapters or 0 }}</span>{% endif %}
-                    {% for label in novel.library_extra_labels or [] %}<span class="library-access-count library-access-extra">{{ label }}</span>{% endfor %}
                   </div>
+                  {% if novel.library_extra_labels %}<div class="library-card-access-row library-card-extras" aria-label="Доступность экстр">{% for label in novel.library_extra_labels %}<span class="library-access-count library-access-extra">{{ label }}</span>{% endfor %}</div>{% endif %}
                   {% if novel.library_access_label %}<div class="crm-access-summary">{{ novel.library_access_label }}</div>{% endif %}
                   <div class="library-progress-row" data-card-progress-row hidden>
                     <span class="library-progress-track">

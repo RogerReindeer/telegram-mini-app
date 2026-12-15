@@ -787,3 +787,16 @@ body.ui-v264.ui-v265.page-novel .novel-toc-hero[data-status="paused"] { --ui264-
 body.ui-v264.ui-v265.page-novel .novel-toc-hero .novel-status-pill:is(.status-completed,.status-in_progress,.status-paused) {
   color:color-mix(in srgb,var(--ui264-toc-status) 83%,var(--ui264-ink))!important;
 }
+
+/* v271 — each category of original extras gets its own compact line. */
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-card-extras .library-access-extra,
+body.ui-v264.ui-v265.page-novel .novel-toc-hero .novel-toc-extras .novel-toc-counter-extra {
+  display:block!important; flex:0 0 100%!important; width:100%!important;
+  min-width:0!important; max-width:100%!important; white-space:normal!important;
+  overflow-wrap:break-word!important; text-align:start!important;
+}
+body.ui-v264.page-library.library-v4 article.library-book-card-v4 .library-card-extras .library-access-extra::before,
+body.ui-v264.ui-v265.page-novel .novel-toc-hero .novel-toc-extras .novel-toc-counter-extra::before {
+  content:none!important; display:none!important;
+}
+.app-fullscreen-fab svg { width:20px; height:20px; flex:none; pointer-events:none; }

@@ -983,7 +983,6 @@
     document.documentElement.style.setProperty("--reader-paragraph-spacing", `${settings.paragraphSpacing || 16}px`);
     if (window.ZEFIRKI_APPEARANCE) window.ZEFIRKI_APPEARANCE.apply(settings);
     else applyReaderTheme(settings.readerTheme || "cream");
-    updateAppSizeButton();
   }
 
   function applyReaderTheme(theme) {
@@ -1016,7 +1015,6 @@
       button.dataset.appSizeToggle = "true";
       document.body.appendChild(button);
     }
-
     if (isMobileTelegramClient()) {
       button.hidden = true;
       return;
@@ -1026,67 +1024,111 @@
     const page = document.documentElement;
     const browserRequest = page.requestFullscreen || page.webkitRequestFullscreen;
     const browserExit = document.exitFullscreen || document.webkitExitFullscreen;
-    const browserFullscreenElement = function () {
-      return document.fullscreenElement || document.webkitFullscreenElement || null;
-    };
-    const telegramCanFullscreen = Boolean(
-      telegram && (
-        typeof telegram.requestFullscreen === "function"
-        || typeof telegram.expand === "function"
-      )
-    );
-    if (typeof browserRequest !== "function" && !telegramCanFullscreen) {
-      button.hidden = true;
-      return;
-    }
-
-    const update = function () {
-      const isFullscreen = Boolean(browserFullscreenElement() || (telegram && telegram.isFullscreen));
-      button.textContent = isFullscreen ? "↙" : "↗";
-      button.title = isFullscreen ? "Вернуть обычный размер" : "Открыть на весь экран";
+    const browserFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    const browserCanFullscreen = typeof browserRequest === "function" &&
+      typeof browserExit === "function" && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? true);
+    const telegramPlatform = String(telegram?.platform || "").toLowerCase();
+    let telegramCanFullscreen = Boolean(telegram && (telegram.initData || (telegramPlatform && telegramPlatform !== "unknown")) &&
+      typeof telegram.requestFullscreen === "function" && typeof telegram.exitFullscreen === "function" &&
+      (typeof telegram.isVersionAtLeast !== "function" || telegram.isVersionAtLeast("8.0")));
+    let alreadyFullscreen = false;
+    let pendingNative = false;
+    let nativeTimer;
+    const nativeFullscreen = () => Boolean(telegram?.isFullscreen || alreadyFullscreen);
+    const icon = active => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' +
+      (active ? 'M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4' :
+        'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5') + '"/></svg>';
+    const update = () => {
+      const active = Boolean(browserFullscreenElement() || nativeFullscreen());
+      button.hidden = !active && !telegramCanFullscreen && !browserCanFullscreen;
+      button.innerHTML = icon(active);
+      button.title = active ? "Выйти из полноэкранного режима" : "Открыть на весь экран";
       button.setAttribute("aria-label", button.title);
-      button.setAttribute("aria-pressed", isFullscreen ? "true" : "false");
+      button.setAttribute("aria-pressed", String(active));
     };
-
-    button.hidden = false;
-    button.addEventListener("click", async function () {
-      try {
-        if (browserFullscreenElement() && typeof browserExit === "function") {
-          await Promise.resolve(browserExit.call(document));
-        } else if (telegram && telegram.isFullscreen && typeof telegram.exitFullscreen === "function") {
-          telegram.exitFullscreen();
-        } else if (typeof browserRequest === "function") {
-          try {
-            await Promise.resolve(browserRequest.call(page, { navigationUI: "hide" }));
-          } catch (browserError) {
-            try {
-              await Promise.resolve(browserRequest.call(page));
-            } catch (retryError) {
-              if (telegram && typeof telegram.requestFullscreen === "function") {
-                telegram.requestFullscreen();
-              } else if (telegram && typeof telegram.expand === "function") {
-                telegram.expand();
-              } else {
-                throw retryError || browserError;
-              }
-            }
-          }
-        } else if (telegram && typeof telegram.requestFullscreen === "function") {
-          telegram.requestFullscreen();
-        } else if (telegram && typeof telegram.expand === "function") {
-          telegram.expand();
-        }
-      } catch (error) {
-        console.error("Не удалось изменить полноэкранный режим", error);
+    const stopPending = () => {
+      pendingNative = false;
+      window.clearTimeout(nativeTimer);
+    };
+    const unavailable = () => {
+      const message = browserCanFullscreen
+        ? "Telegram не поддержал полноэкранный режим. Нажмите ещё раз, чтобы открыть его через браузер."
+        : "Этот клиент не поддерживает полноэкранный режим Mini App.";
+      // A real unsupported client must not pretend that expand() is fullscreen.
+      if (typeof telegram?.showAlert === "function") {
+        try { telegram.showAlert(message); return; } catch (_) {}
       }
-      window.setTimeout(update, 120);
+      if (typeof window.alert === "function") window.alert(message);
+    };
+    const requestBrowser = async (afterNativeFailure = false) => {
+      if (!browserCanFullscreen) { unavailable(); return; }
+      try {
+        await Promise.resolve(browserRequest.call(page));
+      } catch (error) {
+        console.warn("Полноэкранный режим браузера недоступен", error);
+        if (afterNativeFailure) unavailable();
+        else if (typeof window.alert === "function") window.alert("Браузер не разрешил полноэкранный режим.");
+      }
+      update();
+    };
+    button.addEventListener("click", async () => {
+      if (pendingNative) return;
+      if (browserFullscreenElement()) {
+        try { await Promise.resolve(browserExit.call(document)); } catch (_) {}
+        update();
+        return;
+      }
+      if (nativeFullscreen()) {
+        try { telegram.exitFullscreen(); } catch (_) { unavailable(); }
+        update();
+        return;
+      }
+      // In an embedded Telegram WebView, browser fullscreen may be blocked
+      // even when requestFullscreen exists. Request native fullscreen first,
+      // directly within the click, not after a rejected browser promise.
+      if (telegramCanFullscreen) {
+        pendingNative = true;
+        nativeTimer = window.setTimeout(() => {
+          stopPending();
+          if (!nativeFullscreen()) {
+            telegramCanFullscreen = false;
+            update();
+            requestBrowser(true);
+          } else update();
+        }, 1800);
+        try {
+          telegram.requestFullscreen();
+          if (telegram.isFullscreen) { stopPending(); update(); }
+          return;
+        } catch (_) {
+          stopPending();
+          telegramCanFullscreen = false;
+          update();
+        }
+      }
+      await requestBrowser();
     });
 
     document.addEventListener("fullscreenchange", update);
     document.addEventListener("webkitfullscreenchange", update);
     if (telegram && typeof telegram.onEvent === "function") {
-      telegram.onEvent("fullscreenChanged", update);
-      telegram.onEvent("fullscreenFailed", update);
+      telegram.onEvent("fullscreenChanged", () => {
+        stopPending();
+        alreadyFullscreen = false;
+        update();
+      });
+      telegram.onEvent("fullscreenFailed", event => {
+        if (!pendingNative) return;
+        stopPending();
+        if (event?.error === "ALREADY_FULLSCREEN") {
+          alreadyFullscreen = true;
+          update();
+          return;
+        }
+        telegramCanFullscreen = false;
+        update();
+        requestBrowser(true);
+      });
     }
     update();
   }

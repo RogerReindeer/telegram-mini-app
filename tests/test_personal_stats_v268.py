@@ -88,10 +88,10 @@ def test_extras_and_subscription_bonuses_deduplicate_and_exclude_gift():
           row(3,2,(False,False,True)),row(3,4,(False,False,False),extra=True)]
     metadata=library_crm_metadata(mini,rows[:4]+[rows[2]],{"role":"guest","app_access":True})
     assert metadata["library_access_label"]=="🧲 Мини-новелла"
-    assert metadata["free_extras_count"]==1 and metadata["free_extras_available_count"]==1
+    assert metadata["free_extras_count"]==2 and metadata["free_extras_available_count"]==1
     assert metadata["subscription_extras_count"]==1 and metadata["subscription_extras_available_count"]==0
-    assert metadata["unclassified_extras_count"]==1
-    assert "🎁 0/1" in metadata["library_extra_labels"]
+    assert metadata["unclassified_extras_count"]==0
+    assert metadata["library_extra_labels"]==["Экстры · 1 из 2", "🎁 Экстры · 🌱 1 из 1 · 📜 1 из 1"]
     assert library_crm_metadata(locked,[rows[-1]],{"role":"keeper"})["restricted_extras_count"]==1
     bonus=subscription_catalog_benefits([mini,gift,locked],rows+[rows[4],rows[2]])
     assert bonus["traveler"]=={"novels":1,"extras":1,"early_chapters":0}

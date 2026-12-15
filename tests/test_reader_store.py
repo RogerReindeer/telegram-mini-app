@@ -401,12 +401,14 @@ def test_global_mouse_wheel_scroll_has_root_contract_and_runtime_fallback():
     assert "overflow-y: visible !important" in enhancements
 
 
-def test_desktop_expand_button_uses_real_browser_fullscreen_with_telegram_fallback():
+def test_desktop_fullscreen_button_supports_native_telegram_and_browser_fallback():
     settings_script = (ROOT / "static" / "settings.js").read_text(encoding="utf-8")
     assert "page.requestFullscreen || page.webkitRequestFullscreen" in settings_script
     assert "document.exitFullscreen || document.webkitExitFullscreen" in settings_script
     assert 'document.addEventListener("fullscreenchange", update)' in settings_script
-    assert 'browserRequest.call(page, { navigationUI: "hide" })' in settings_script
+    assert 'browserRequest.call(page)' in settings_script
+    assert 'telegram.requestFullscreen();' in settings_script
+    assert 'telegram.exitFullscreen();' in settings_script
     assert 'typeof telegram.requestFullscreen === "function"' in settings_script
 
 

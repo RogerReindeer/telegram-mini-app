@@ -1118,27 +1118,70 @@ def library_crm_metadata(novel, chapters, profile):
     elif model=="locked":
         limit=novel.get("free_limit")
         result["library_access_label"]=(f"🔒 Ознакомительный доступ — до {limit} главы" if crm_v20.is_integer(limit) and limit>0 else "🔒 Ограниченный доступ" if limit==0 else "🔒 Ознакомительный доступ")
-    groups={key:{"total":0,"available":0} for key in ("free","subscription","restricted","unclassified")}
-    seen=set()
+    # Display original extras, not publication rows. ChapterID is a route key;
+    # SourceChapterNo identifies the original extra, including its split parts.
+    originals = {}
+    seen = set()
     for row in chapters:
-        key=chapter_code_value(row)
-        if not key or key in seen or not chapter_is_extra(row) or not crm_v20.snapshot_matches(row,novel):
+        key = chapter_code_value(row)
+        if not key or key in seen or not chapter_is_extra(row) or not crm_v20.snapshot_matches(row, novel):
             continue
         seen.add(key)
-        group=groups[crm_extra_category(row,novel)]
-        group["total"]+=1
-        group["available"]+=int(decide_chapter_access(row,novel,profile).allowed)
-    for category,group in groups.items():
-        result[category+"_extras_count"]=group["total"]
-        result[category+"_extras_available_count"]=group["available"]
-    labels=[]
-    free,subscription,restricted,unknown=(groups[k] for k in ("free","subscription","restricted","unclassified"))
-    if free["total"]: labels.append(f"Экстры: {free['available']}/{free['total']}")
-    if subscription["total"]: labels.append(f"🎁 {'Экстры: ' if not free['total'] else ''}{subscription['available']}/{subscription['total']}")
-    if restricted["total"]: labels.append("🔒 Экстры")
-    if unknown["total"]: labels.append(f"Экстры: {unknown['available']}/{unknown['total']}")
-    result["library_extra_labels"]=labels
-    result["crm_extras_count"]=len(seen)
+        source_no = crm_v20.source_number(row)
+        original_key = ("source", source_no) if source_no is not None else ("row", key)
+        originals.setdefault(original_key, []).append(row)
+
+    roles = ("guest", "traveler", "keeper")
+    groups = {category: {"total": 0, **dict.fromkeys(roles, 0)}
+              for category in ("free", "subscription", "restricted")}
+    for parts in originals.values():
+        # Keep confirmed access categories; for entirely unreleased extras use
+        # the policy only to classify their eventual display, never to grant access.
+        confirmed = [crm_v20.flags_for_read(part, novel) for part in parts]
+        eligible = [crm_v20.eligible_roles(part, novel) for part in parts]
+        if any(flags[0] for flags in confirmed):
+            category = "free"
+        elif any(flags[1] or flags[2] for flags in confirmed):
+            category = "subscription"
+        elif all(flags[0] for flags in eligible):
+            category = "free"
+        elif all(flags[2] for flags in eligible):
+            category = "subscription"
+        else:
+            category = "restricted"
+
+        group = groups[category]
+        group["total"] += 1
+        for role in roles:
+            # An original extra is open only once every known part is readable
+            # at that role. Never use the current viewer's individual rights.
+            group[role] += int(all(
+                decide_chapter_access(part, novel, {"role": role, "app_access": True}).allowed
+                for part in parts
+            ))
+
+    for category, group in groups.items():
+        result[category + "_extras_count"] = group["total"]
+        for role in roles:
+            result[f"{category}_extras_{role}_available_count"] = group[role]
+        # Retain this legacy metadata field; the public labels below do not use it.
+        viewer_role = clean_value(profile.get("role"))
+        result[category + "_extras_available_count"] = (
+            group.get(viewer_role, 0) if profile.get("app_access") is not False else 0
+        )
+    result["unclassified_extras_count"] = 0
+    result["unclassified_extras_available_count"] = 0
+    labels = []
+    free, subscription, restricted = (groups[k] for k in ("free", "subscription", "restricted"))
+    if free["total"]:
+        count = free["total"] if free["guest"] == free["total"] else f"{free['guest']} из {free['total']}"
+        labels.append(f"Экстры · {count}")
+    if subscription["total"]:
+        labels.append(f"🎁 Экстры · 🌱 {subscription['traveler']} из {subscription['total']} · 📜 {subscription['keeper']} из {subscription['total']}")
+    if restricted["total"]:
+        labels.append(f"🔒 Экстры · {restricted['total']}")
+    result["library_extra_labels"] = labels
+    result["crm_extras_count"] = len(originals)
     result["crm_original_count"]=novel.get("translated_original_chapters")
     result["crm_publication_rows_count"]=len(chapters)
     return result
