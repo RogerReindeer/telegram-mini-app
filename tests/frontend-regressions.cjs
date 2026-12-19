@@ -458,6 +458,8 @@ test('fullscreen button falls back to browser for unsupported Telegram and exits
   const h = fullscreenHarness({nativeFails:true});
   await h.click();
   await Promise.resolve();
+  assert.deepEqual(h.counts(), [1,0,0,0]);
+  await h.click();
   assert.deepEqual(h.counts(), [1,0,1,0]);
   assert.equal(h.button['aria-pressed'], 'true');
   await h.click();
@@ -512,3 +514,28 @@ test('missing chapter toast consumes only its notice query and removes itself af
   assert.equal(removed,1);
   assert.equal(typeof fallback,'function');
 });
+
+test('desktop automatically requests fullscreen once', () => {
+  const events = {}, classes = new Set(), css = {};
+  let expanded = 0, requests = 0;
+  const tg = {
+    platform: 'tdesktop', colorScheme: 'dark', isFullscreen: false, isExpanded: false,
+    isVersionAtLeast: () => true, expand() { expanded++; this.isExpanded = true; },
+    requestFullscreen() { requests++; }, onEvent(name, fn) { events[name] = fn; },
+  };
+  const doc = {documentElement: {dataset: {}, style: {setProperty(k,v){ css[k]=v; }},
+      classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }}},
+    body: {dataset: {}}, addEventListener(name, fn) {events[name]=fn;}};
+  const context = {window: {Telegram:{WebApp:tg}, addEventListener(){}}, document:doc,
+    navigator:{userAgent:'Desktop'}, localStorage:{getItem(){return '{"readerTheme":"cream","siteTheme":"dark"}';}},
+    matchMedia:()=>({matches:false,addEventListener(){}})};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/app-appearance.js'),'utf8'), context);
+  events.DOMContentLoaded();
+  context.window.ZEFIRKI_APPEARANCE.initTelegramViewport();
+  assert.equal(expanded, 1);
+  assert.equal(requests, 1);
+  assert.equal(doc.body.dataset.readerTheme, 'dark');
+  assert.equal(css['--reader-page-bg'], '#20150f');
+  assert.equal(classes.has('tg-app-fullscreen'), false);
+});
+

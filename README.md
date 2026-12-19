@@ -1,6 +1,10 @@
-# Зефиркины баоцзы — Telegram Mini App v272
+# Зефиркины баоцзы — Telegram Mini App v273
 
 Полная сборка для замены v271. CRM schema_version 20 + пакетный транспорт v1.
+## v273: компактная карточка новеллы
+
+Адаптивная компоновка до 600 px. Проверены серверные тесты; браузерная проверка заблокирована политикой среды. CRM и SQL без изменений.
+
 
 ## v272: переход по ссылке на главу
 - Отсутствующая глава: переход к оглавлению существующей видимой новеллы и одноразовое сообщение «Такой главы не существует» в центре экрана, плавно исчезающее через 2,8 с. Если новелла недоступна/не найдена — переход в библиотеку.
@@ -100,3 +104,6 @@ npm install --no-save @electric-sql/pglite
 TEST_TRANSPORT_PG=1 python -m pytest -q tests/test_transport_integration.py
 ```
 Перед production проверьте реальный вход, отзыв подписки, открытие свободной/ранней/подарочной главы, сохранение позиции, переключение аккаунтов и холодный старт в Telegram Desktop/Android/iOS. Локальные тесты не заменяют эти проверки.
+
+## v274
+Desktop Telegram fullscreen auto-request in launcher and app; manual exit preference retained in session. Browser fallback requires a fresh click after native rejection. Native client support required; browser fullscreen ends on full document navigation.

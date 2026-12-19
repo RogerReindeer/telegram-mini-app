@@ -1055,6 +1055,10 @@
     let telegramCanFullscreen = Boolean(telegram && (telegram.initData || (telegramPlatform && telegramPlatform !== "unknown")) &&
       typeof telegram.requestFullscreen === "function" && typeof telegram.exitFullscreen === "function" &&
       (typeof telegram.isVersionAtLeast !== "function" || telegram.isVersionAtLeast("8.0")));
+    const rememberExit = exited => {
+      try { if (exited) sessionStorage.setItem("zefirki_fullscreen_exit", String(telegram?.initData || "desktop"));
+        else sessionStorage.removeItem("zefirki_fullscreen_exit"); } catch (_) {}
+    };
     let alreadyFullscreen = false;
     let pendingNative = false;
     let nativeTimer;
@@ -1103,6 +1107,7 @@
         return;
       }
       if (nativeFullscreen()) {
+        rememberExit(true);
         try { telegram.exitFullscreen(); } catch (_) { unavailable(); }
         update();
         return;
@@ -1110,6 +1115,7 @@
       // In an embedded Telegram WebView, browser fullscreen may be blocked
       // even when requestFullscreen exists. Request native fullscreen first,
       // directly within the click, not after a rejected browser promise.
+      rememberExit(false);
       if (telegramCanFullscreen) {
         pendingNative = true;
         nativeTimer = window.setTimeout(() => {
@@ -1117,7 +1123,8 @@
           if (!nativeFullscreen()) {
             telegramCanFullscreen = false;
             update();
-            requestBrowser(true);
+            try { telegram.expand?.(); } catch (_) {}
+            unavailable();
           } else update();
         }, 1800);
         try {
@@ -1137,6 +1144,7 @@
     document.addEventListener("webkitfullscreenchange", update);
     if (telegram && typeof telegram.onEvent === "function") {
       telegram.onEvent("fullscreenChanged", () => {
+        rememberExit(!telegram.isFullscreen);
         stopPending();
         alreadyFullscreen = false;
         update();
@@ -1149,9 +1157,10 @@
           update();
           return;
         }
-        telegramCanFullscreen = false;
+        telegramCanFullscreen = event?.error !== "UNSUPPORTED";
         update();
-        requestBrowser(true);
+        try { telegram.expand?.(); } catch (_) {}
+        unavailable();
       });
     }
     update();
@@ -3220,6 +3229,8 @@
     const page = document.querySelector("[data-novel-page]");
     const button = document.getElementById("novelReadButton");
     const hint = document.getElementById("novelReadHint");
+    const label = button?.querySelector("[data-read-label]");
+    const compactHint = button?.querySelector("[data-compact-read-hint]");
     if (!page || !button) return;
 
     const item = readJson(STORAGE_KEYS.readingHistory, []).find((entry) =>
@@ -3228,13 +3239,14 @@
 
     if (item && item.chapterId && Array.from(page.querySelectorAll(".chapter-row-available[data-chapter-row]")).some(row => String(row.dataset.chapterId) === String(item.chapterId))) {
       button.href = `/chapter/${item.chapterId}`;
-      button.textContent = "Продолжить чтение";
+      (label || button).textContent = "Продолжить чтение";
 
       if (hint) {
         const available = Number(item.availableChapters || page.dataset.availableChapters || 0);
         const current = Math.max(1, Number(item.chapterIndex || 0) + 1);
         hint.textContent = available > 0 ? `Глава ${current} из ${available}` : `Глава ${current}`;
         hint.hidden = false;
+        if (compactHint) { compactHint.textContent = hint.textContent; compactHint.hidden = false; }
       }
       return;
     }
@@ -3243,7 +3255,8 @@
     if (firstAvailable && firstAvailable.dataset.chapterId) {
       button.href = `/chapter/${firstAvailable.dataset.chapterId}`;
     }
-    button.textContent = "Начать читать";
+    (label || button).textContent = "Начать читать";
+    if (compactHint) compactHint.hidden = true;
 
     if (hint) {
       hint.textContent = "";
@@ -3265,20 +3278,22 @@
       String(entry.novelId) === String(page.dataset.novelId)
     );
 
-    if (!item) {
+    if (!item && !window.matchMedia("(max-width: 600px)").matches) {
       block.hidden = true;
       return;
     }
 
-    const available = Math.max(0, Number(page.dataset.availableChapters || item.availableChapters || 0));
+    const available = Math.max(0, Number(page.dataset.availableChapters || item?.availableChapters || 0));
     const readIds = new Set(readJson(STORAGE_KEYS.readChapters, []).map(String));
     const current = Math.min(available, Array.from(document.querySelectorAll(".chapter-row-available[data-chapter-row]")).filter(row => readIds.has(String(row.dataset.chapterId))).length);
     const percent = available > 0 ? Math.min(100, Math.round((current / available) * 100)) : 0;
     const bar = block.querySelector("[data-novel-reading-progress-bar]");
     const text = block.querySelector("[data-novel-reading-progress-text]");
 
-    if (bar) bar.style.width = `${percent}%`;
-    if (text) text.textContent = available > 0 ? `${current} / ${available}` : `${current}`;
+    const compact = window.matchMedia("(max-width: 600px)").matches;
+    const total = compact ? Math.max(current, Number(page.dataset.totalChapters || available)) : available;
+    if (bar) bar.style.width = `${total > 0 ? Math.min(100, Math.round(current / total * 100)) : percent}%`;
+    if (text) text.textContent = total > 0 ? `${current} / ${total}` : `${current}`;
     block.hidden = false;
   }
 

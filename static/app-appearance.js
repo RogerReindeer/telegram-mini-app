@@ -57,6 +57,12 @@
   function isIOS(tg) {
     return !!tg && (tg.platform === "ios" || /iPhone|iPad|iPod/i.test(navigator.userAgent || ""));
   }
+  function isDesktop(tg) {
+    return !!tg && ["tdesktop", "macos", "weba", "webk", "web", "unigram"].includes(String(tg.platform).toLowerCase()) && !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
+  }
+  function desktopOptOut(tg) {
+    try { return sessionStorage.getItem("zefirki_fullscreen_exit") === String(tg.initData || "desktop"); } catch (_) { return false; }
+  }
   function canFullscreen(tg) {
     return !!tg && typeof tg.requestFullscreen === "function" &&
       (typeof tg.isVersionAtLeast !== "function" || tg.isVersionAtLeast("8.0"));
@@ -108,8 +114,9 @@
     window.addEventListener("orientationchange", safeInsets);
     window.addEventListener("pageshow", safeInsets);
     try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
-    if (!isIOS(tg)) return;
+    if (!isIOS(tg) && !isDesktop(tg)) return;
     try { if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand(); } catch (_) {}
+    if (isDesktop(tg) && desktopOptOut(tg)) return;
     if (!canFullscreen(tg)) { fullscreenPending = false; safeInsets(); return; }
     function request() {
       if (tg.isFullscreen || alreadyFullscreen) { fullscreenPending = false; safeInsets(); return; }
@@ -121,7 +128,7 @@
       attempted = true;
       request();
       const retry = () => { if (!tg.isFullscreen && !alreadyFullscreen && !fullscreenUnsupported) request(); };
-      if (!tg.isFullscreen && !alreadyFullscreen && !fullscreenUnsupported) {
+      if (isIOS(tg) && !tg.isFullscreen && !alreadyFullscreen && !fullscreenUnsupported) {
         document.addEventListener("pointerdown", retry, { once: true, passive: true });
       }
     }

@@ -1115,7 +1115,7 @@
     cta.className = "toc-floating-main-button";
     cta.dataset.tocFloatingRead = "true";
     cta.href = sourceButton.href || "#chapterListStart";
-    cta.textContent = sourceButton.textContent.trim() || "Начать читать";
+    cta.textContent = (sourceButton.querySelector("[data-read-label]") || sourceButton).textContent.trim() || "Начать читать";
     const top = document.createElement("button");
     top.className = "toc-floating-nav-button";
     top.type = "button";
@@ -1137,7 +1137,7 @@
     document.body.appendChild(toggle);
     const syncCta = function () {
       cta.href = sourceButton.href || cta.href;
-      cta.textContent = sourceButton.textContent.trim() || cta.textContent;
+      cta.textContent = (sourceButton.querySelector("[data-read-label]") || sourceButton).textContent.trim() || cta.textContent;
     };
     const syncVisibility = function () {
       const topButtonVisible = isTopReadButtonVisible(sourceButton);
