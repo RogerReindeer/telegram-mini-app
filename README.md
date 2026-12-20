@@ -116,3 +116,6 @@ Desktop fullscreen toggle shares native state with the appearance controller, in
 - Fullscreen sheets respect native safe areas and visual viewport changes (keyboard).
 - Compact novel page: chapter list precedes about section; redundant reader padding removed.
 - Backend, CRM and SQL unchanged. 172 Python tests passed, 2 skipped; 32 frontend tests passed. Browser smoke blocked by environment navigation policy; verify on real devices before acceptance.
+
+## v277 — fullscreen native bridge
+Desktop fullscreen requested only by the application, not the launcher. Toggle uses native bridge when available and confirmed state events. Real Telegram Desktop validation required.

@@ -80,7 +80,7 @@
           if (tg) {
             tg.ready();
             if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand();
-            if (!autoFullscreenRequested && (tg.platform === "ios" || (["tdesktop", "macos", "weba", "webk", "web", "unigram"].includes(tg.platform) && !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || ""))) && typeof tg.requestFullscreen === "function"
+            if (!autoFullscreenRequested && tg.platform === "ios" && typeof tg.requestFullscreen === "function"
                 && (!tg.isVersionAtLeast || tg.isVersionAtLeast("8.0"))) {
               autoFullscreenRequested = true;
               if (!tg.isFullscreen) tg.requestFullscreen();

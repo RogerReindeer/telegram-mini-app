@@ -403,7 +403,7 @@ test('launcher routes shared chapters, keeps launch fragment and rejects injecte
   assert.equal(target('/').pathname,'/library');
 });
 
-function fullscreenHarness({native = true, browser = true, nativeFails = false, nativeVersion = true, initiallyFullscreen = false, inheritedFullscreen = false} = {}) {
+function fullscreenHarness({native = true, browser = true, nativeFails = false, nativeVersion = true, initiallyFullscreen = false, inheritedFullscreen = false, rawBridge = false} = {}) {
   const { api, context, node } = harness('settings.js', 'initAppFullscreenButton');
   let enterNative = 0, exitNative = 0, enterBrowser = 0, exitBrowser = 0;
   let click, timers = new Map(), seq = 0;
@@ -433,6 +433,10 @@ function fullscreenHarness({native = true, browser = true, nativeFails = false, 
       exitFullscreen() { exitNative++; this.isFullscreen = false; context.window.ZEFIRKI_APPEARANCE = undefined; events.fullscreenChanged(); },
     };
     context.window.Telegram = {WebApp:tg};
+    if (rawBridge) context.window.Telegram.WebView = {postEvent(name) {
+      if (name === 'web_app_exit_fullscreen') { exitNative++; tg.isFullscreen = false; events.fullscreenChanged(); }
+      if (name === 'web_app_request_fullscreen') { enterNative++; tg.isFullscreen = true; events.fullscreenChanged(); }
+    }};
   }
   context.window.setTimeout = cb => { timers.set(++seq, cb); return seq; };
   context.window.clearTimeout = id => timers.delete(id);
@@ -551,4 +555,14 @@ test('desktop automatically requests fullscreen once', () => {
     await h.click();
     assert.deepEqual(h.counts(), [1,1,0,0]);
   }
+});
+
+test('native bridge exits inherited fullscreen even when SDK initially reports false', async () => {
+  const h = fullscreenHarness({inheritedFullscreen:true, rawBridge:true});
+  await h.click();
+  assert.deepEqual(h.counts(), [0,1,0,0]);
+  assert.equal(h.button['aria-pressed'], 'false');
+  await h.click();
+  assert.deepEqual(h.counts(), [1,1,0,0]);
+  assert.equal(h.button['aria-pressed'], 'true');
 });

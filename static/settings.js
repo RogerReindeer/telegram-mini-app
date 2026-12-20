@@ -1062,7 +1062,20 @@
     let alreadyFullscreen = false;
     let pendingNative = false;
     let nativeTimer;
-    const nativeFullscreen = () => Boolean(telegram?.isFullscreen || alreadyFullscreen || window.ZEFIRKI_APPEARANCE?.isNativeFullscreen?.());
+    let confirmedNative = null;
+    const nativeFullscreen = () => confirmedNative === null
+      ? Boolean(telegram?.isFullscreen || alreadyFullscreen || window.ZEFIRKI_APPEARANCE?.isNativeFullscreen?.())
+      : confirmedNative;
+    const nativeCommand = (enter) => {
+      const bridge = window.Telegram?.WebView;
+      // A fresh SDK context after navigation can have stale fullscreen state.
+      // Send the native protocol event directly when that bridge is available.
+      if (typeof bridge?.postEvent === "function") {
+        bridge.postEvent(enter ? "web_app_request_fullscreen" : "web_app_exit_fullscreen", () => {}, {});
+      } else {
+        telegram[enter ? "requestFullscreen" : "exitFullscreen"]();
+      }
+    };
     const icon = active => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' +
       (active ? 'M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4' :
         'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5') + '"/></svg>';
@@ -1078,8 +1091,8 @@
       pendingNative = false;
       window.clearTimeout(nativeTimer);
     };
-    const unavailable = () => {
-      const message = browserCanFullscreen
+    const unavailable = (exiting = false) => {
+      const message = exiting ? "Telegram не подтвердил выход из полноэкранного режима. Попробуйте системную кнопку окна Telegram." : browserCanFullscreen
         ? "Telegram не поддержал полноэкранный режим. Нажмите ещё раз, чтобы открыть его через браузер."
         : "Этот клиент не поддерживает полноэкранный режим Mini App.";
       // A real unsupported client must not pretend that expand() is fullscreen.
@@ -1111,9 +1124,9 @@
         pendingNative = true;
         nativeTimer = window.setTimeout(() => {
           stopPending(); update();
-          if (nativeFullscreen()) unavailable();
+          if (nativeFullscreen()) unavailable(true);
         }, 1800);
-        try { telegram.exitFullscreen(); } catch (_) { stopPending(); unavailable(); }
+        try { nativeCommand(false); } catch (_) { stopPending(); unavailable(true); }
         if (!nativeFullscreen()) stopPending();
         update();
         return;
@@ -1127,14 +1140,12 @@
         nativeTimer = window.setTimeout(() => {
           stopPending();
           if (!nativeFullscreen()) {
-            telegramCanFullscreen = false;
             update();
-            try { telegram.expand?.(); } catch (_) {}
             unavailable();
           } else update();
         }, 1800);
         try {
-          telegram.requestFullscreen();
+          nativeCommand(true);
           if (telegram.isFullscreen) { stopPending(); update(); }
           return;
         } catch (_) {
@@ -1152,7 +1163,8 @@
     document.addEventListener("webkitfullscreenchange", update);
     if (telegram && typeof telegram.onEvent === "function") {
       telegram.onEvent("fullscreenChanged", () => {
-        rememberExit(!telegram.isFullscreen);
+        confirmedNative = Boolean(telegram.isFullscreen);
+        rememberExit(!confirmedNative);
         stopPending();
         alreadyFullscreen = false;
         update();
@@ -1161,6 +1173,7 @@
         if (event?.error === "ALREADY_FULLSCREEN") {
           stopPending();
           alreadyFullscreen = true;
+          confirmedNative = true;
           update();
           return;
         }
@@ -1168,7 +1181,6 @@
         stopPending();
         telegramCanFullscreen = event?.error !== "UNSUPPORTED";
         update();
-        try { telegram.expand?.(); } catch (_) {}
         unavailable();
       });
     }
