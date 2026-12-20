@@ -119,3 +119,7 @@ Desktop fullscreen toggle shares native state with the appearance controller, in
 
 ## v277 — fullscreen native bridge
 Desktop fullscreen requested only by the application, not the launcher. Toggle uses native bridge when available and confirmed state events. Real Telegram Desktop validation required.
+
+## v278 — fullscreen SDK recovery
+
+Restores desktop launcher fullscreen request, uses public Telegram SDK methods, and avoids browser fullscreen fallback inside Telegram. Native window behavior requires live client verification.

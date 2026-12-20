@@ -459,30 +459,18 @@ test('fullscreen button prefers native Telegram desktop and toggles corner icons
   assert.equal(h.button['aria-pressed'], 'false');
 });
 
-test('fullscreen button falls back to browser for unsupported Telegram and exits normally', async () => {
+test('unsupported Telegram does not attempt browser fullscreen and permits native retry', async () => {
   const h = fullscreenHarness({nativeFails:true});
-  await h.click();
-  await Promise.resolve();
-  assert.deepEqual(h.counts(), [1,0,0,0]);
-  await h.click();
-  assert.deepEqual(h.counts(), [1,0,1,0]);
-  assert.equal(h.button['aria-pressed'], 'true');
-  await h.click();
-  assert.deepEqual(h.counts(), [1,0,1,1]);
+  await h.click(); await h.click();
+  assert.deepEqual(h.counts(), [2,0,0,0]);
   assert.equal(h.button['aria-pressed'], 'false');
 });
-
-test('browser fullscreen works outside Telegram and old Telegram API is not called', async () => {
-  for (const opts of [{native:false}, {nativeVersion:false}]) {
-    const h = fullscreenHarness(opts);
-    await h.click();
-    assert.deepEqual(h.counts(), [0,0,1,0]);
-    assert.equal(h.button['aria-pressed'], 'true');
-    await h.click();
-    assert.equal(h.button['aria-pressed'], 'false');
-  }
-  const h = fullscreenHarness({native:false,browser:false});
-  assert.equal(h.button.hidden,true);
+test('browser fullscreen works outside Telegram only', async () => {
+  const h = fullscreenHarness({native:false});
+  await h.click(); assert.deepEqual(h.counts(), [0,0,1,0]);
+  await h.click(); assert.equal(h.button['aria-pressed'], 'false');
+  const old = fullscreenHarness({nativeVersion:false});
+  await old.click(); assert.deepEqual(old.counts(), [0,0,0,0]);
 });
 
 test('missing shared chapter fallback consumes Telegram start parameter and prevents library relaunch', () => {

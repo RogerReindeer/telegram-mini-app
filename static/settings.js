@@ -1052,7 +1052,8 @@
     const browserCanFullscreen = typeof browserRequest === "function" &&
       typeof browserExit === "function" && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? true);
     const telegramPlatform = String(telegram?.platform || "").toLowerCase();
-    let telegramCanFullscreen = Boolean(telegram && (telegram.initData || (telegramPlatform && telegramPlatform !== "unknown")) &&
+    const inTelegram = Boolean(telegram && (telegram.initData || (telegramPlatform && telegramPlatform !== "unknown")));
+    let telegramCanFullscreen = Boolean(inTelegram &&
       typeof telegram.requestFullscreen === "function" && typeof telegram.exitFullscreen === "function" &&
       (typeof telegram.isVersionAtLeast !== "function" || telegram.isVersionAtLeast("8.0")));
     const rememberExit = exited => {
@@ -1067,14 +1068,7 @@
       ? Boolean(telegram?.isFullscreen || alreadyFullscreen || window.ZEFIRKI_APPEARANCE?.isNativeFullscreen?.())
       : confirmedNative;
     const nativeCommand = (enter) => {
-      const bridge = window.Telegram?.WebView;
-      // A fresh SDK context after navigation can have stale fullscreen state.
-      // Send the native protocol event directly when that bridge is available.
-      if (typeof bridge?.postEvent === "function") {
-        bridge.postEvent(enter ? "web_app_request_fullscreen" : "web_app_exit_fullscreen", () => {}, {});
-      } else {
-        telegram[enter ? "requestFullscreen" : "exitFullscreen"]();
-      }
+      telegram[enter ? "requestFullscreen" : "exitFullscreen"]();
     };
     const icon = active => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' +
       (active ? 'M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4' :
@@ -1092,9 +1086,7 @@
       window.clearTimeout(nativeTimer);
     };
     const unavailable = (exiting = false) => {
-      const message = exiting ? "Telegram не подтвердил выход из полноэкранного режима. Попробуйте системную кнопку окна Telegram." : browserCanFullscreen
-        ? "Telegram не поддержал полноэкранный режим. Нажмите ещё раз, чтобы открыть его через браузер."
-        : "Этот клиент не поддерживает полноэкранный режим Mini App.";
+      const message = exiting ? "Telegram не подтвердил выход из полноэкранного режима." : "Telegram не подтвердил полноэкранный режим. Используйте системное управление окном Telegram.";
       // A real unsupported client must not pretend that expand() is fullscreen.
       if (typeof telegram?.showAlert === "function") {
         try { telegram.showAlert(message); return; } catch (_) {}
@@ -1146,7 +1138,7 @@
         }, 1800);
         try {
           nativeCommand(true);
-          if (telegram.isFullscreen) { stopPending(); update(); }
+          if (nativeFullscreen()) { stopPending(); update(); }
           return;
         } catch (_) {
           stopPending();
@@ -1154,6 +1146,7 @@
           update();
         }
       }
+      if (inTelegram) { unavailable(); return; }
       await requestBrowser();
     });
 
@@ -1164,7 +1157,7 @@
     if (telegram && typeof telegram.onEvent === "function") {
       telegram.onEvent("fullscreenChanged", () => {
         confirmedNative = Boolean(telegram.isFullscreen);
-        rememberExit(!confirmedNative);
+        if (pendingNative && !confirmedNative) rememberExit(true);
         stopPending();
         alreadyFullscreen = false;
         update();
@@ -1179,7 +1172,7 @@
         }
         if (!pendingNative) { update(); return; }
         stopPending();
-        telegramCanFullscreen = event?.error !== "UNSUPPORTED";
+        telegramCanFullscreen = true;
         update();
         unavailable();
       });
