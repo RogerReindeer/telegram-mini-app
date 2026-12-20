@@ -1037,7 +1037,7 @@
       button.className = "app-size-fab app-fullscreen-fab";
       button.type = "button";
       button.dataset.appSizeToggle = "true";
-      document.body.appendChild(button);
+      (document.querySelector(".novel-page-header, .library-actions, .reader-top-toolbar") || document.body).appendChild(button);
     }
     if (isMobileTelegramClient()) {
       button.hidden = true;
@@ -1062,7 +1062,7 @@
     let alreadyFullscreen = false;
     let pendingNative = false;
     let nativeTimer;
-    const nativeFullscreen = () => Boolean(telegram?.isFullscreen || alreadyFullscreen);
+    const nativeFullscreen = () => Boolean(telegram?.isFullscreen || alreadyFullscreen || window.ZEFIRKI_APPEARANCE?.isNativeFullscreen?.());
     const icon = active => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' +
       (active ? 'M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4' :
         'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5') + '"/></svg>';
@@ -1108,7 +1108,13 @@
       }
       if (nativeFullscreen()) {
         rememberExit(true);
-        try { telegram.exitFullscreen(); } catch (_) { unavailable(); }
+        pendingNative = true;
+        nativeTimer = window.setTimeout(() => {
+          stopPending(); update();
+          if (nativeFullscreen()) unavailable();
+        }, 1800);
+        try { telegram.exitFullscreen(); } catch (_) { stopPending(); unavailable(); }
+        if (!nativeFullscreen()) stopPending();
         update();
         return;
       }
@@ -1140,6 +1146,8 @@
       await requestBrowser();
     });
 
+    window.addEventListener("resize", update);
+    window.addEventListener("pageshow", update);
     document.addEventListener("fullscreenchange", update);
     document.addEventListener("webkitfullscreenchange", update);
     if (telegram && typeof telegram.onEvent === "function") {
@@ -1150,13 +1158,14 @@
         update();
       });
       telegram.onEvent("fullscreenFailed", event => {
-        if (!pendingNative) return;
-        stopPending();
         if (event?.error === "ALREADY_FULLSCREEN") {
+          stopPending();
           alreadyFullscreen = true;
           update();
           return;
         }
+        if (!pendingNative) { update(); return; }
+        stopPending();
         telegramCanFullscreen = event?.error !== "UNSUPPORTED";
         update();
         try { telegram.expand?.(); } catch (_) {}

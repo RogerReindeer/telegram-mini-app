@@ -824,3 +824,55 @@ body.ui-v264.ui-v265.page-novel .novel-toc-hero .novel-toc-extras .novel-toc-cou
     100% { opacity:0; visibility:hidden; }
   }
 }
+
+/* v275: keep the desktop toggle below native Telegram window controls. */
+.app-fullscreen-fab:not([hidden]) {
+  position: fixed !important;
+  top: calc(12px + var(--app-native-safe-top, 0px)) !important;
+  right: calc(12px + var(--app-safe-right, 0px)) !important;
+  bottom: auto !important;
+  pointer-events: auto !important;
+  z-index: 1490 !important;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* v276: controls in layout flow, safe-area applied once to page content. */
+body.ui-v264 .app-fullscreen-fab:not([hidden]) {
+  position:static!important; inset:auto!important; transform:none!important;
+  flex:0 0 44px; margin:0!important; width:44px!important; height:44px!important;
+  z-index:auto!important;
+}
+body.ui-v264 .novel-page-header {display:flex!important; align-items:center!important; gap:8px!important;}
+body.ui-v264 .novel-page-header .novel-back-button {flex:1 1 auto; min-width:0!important;}
+body.ui-v264.ui-v265.page-chapter .reader-top-toolbar:has(.app-fullscreen-fab:not([hidden])) {grid-template-columns:repeat(6,minmax(0,1fr))!important;}
+body.ui-v264.page-library .library-actions:has(.zb-global-settings-button) {display:flex!important; flex-wrap:wrap!important; gap:6px!important;}
+body.ui-v264.page-library .library-actions .library-action-button {flex:1 1 90px; min-width:0!important;}
+html body.ui-v264.page-library .library-actions .zb-global-settings-button {
+ position:static!important; inset:auto!important; transform:none!important; flex:0 0 44px;
+ width:44px!important; height:44px!important; margin:0!important; border-radius:9px!important; box-shadow:none!important;
+}
+html.tg-app-fullscreen body.ui-v264 :is(.zb-settings-overlay,.library-filter-sheet) {
+ inset:var(--app-safe-top) var(--app-safe-right) max(var(--app-safe-bottom),var(--app-keyboard-bottom,0px)) var(--app-safe-left)!important;
+ max-height:none!important; padding:8px!important; box-sizing:border-box!important;
+}
+body.ui-v264 :is(.zb-settings-overlay,.library-filter-sheet) {
+ bottom:var(--app-keyboard-bottom,0px)!important;
+}
+html body.ui-v264 :is(.zb-settings-sheet,.library-filter-panel) {
+ max-height: min(760px,calc(var(--app-visible-height,100dvh) - var(--app-safe-top,0px) - var(--app-safe-bottom,0px) - 16px))!important;
+ min-width:0!important; box-sizing:border-box!important; padding-bottom:12px!important;
+}
+body.ui-v264:is(.zb-settings-open,.library-filter-open) .app-fullscreen-fab {z-index:auto!important;}
+@media(max-width:600px) {
+ body.ui-v264.ui-v265.page-chapter:not(.reader-is-locked) .chapter-layout {padding-inline:10px!important; padding-bottom:20px!important; min-width:0!important;}
+ body.ui-v264.ui-v265.page-chapter .reader-top-toolbar {gap:4px!important;}
+ body.ui-v264.ui-v265.page-chapter .reader-top-toolbar > .reader-floating-button {min-height:44px!important;}
+ body.ui-v264.ui-v265.page-chapter .chapter-content {overflow-wrap:anywhere;}
+ body.ui-v264.ui-v265.page-chapter .chapter-content :is(img,video,iframe) {max-width:100%!important;}
+ body.ui-v264.page-library :is(.library-book-title,.library-book-subtitle,.library-card-extras) {min-width:0!important; overflow-wrap:anywhere!important;}
+ body.ui-v264 .chapter-row-main {min-width:0!important; overflow-wrap:anywhere!important;}
+ body.ui-v264 .zb-settings-sheet :is(input,select,button) {max-width:100%; min-width:0;}
+ body.ui-v264 .zb-settings-sheet .zb-compact-setting-row {min-width:0;}
+ body.ui-v264 .zb-settings-sheet .zb-stepper-compact button {min-height:44px!important;}
+}

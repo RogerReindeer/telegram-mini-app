@@ -107,3 +107,12 @@ TEST_TRANSPORT_PG=1 python -m pytest -q tests/test_transport_integration.py
 
 ## v274
 Desktop Telegram fullscreen auto-request in launcher and app; manual exit preference retained in session. Browser fallback requires a fresh click after native rejection. Native client support required; browser fullscreen ends on full document navigation.
+
+## v275
+Desktop fullscreen toggle shares native state with the appearance controller, including ALREADY_FULLSCREEN after navigation. Exit requests have a timeout; the button is positioned below Telegram safe-area controls. No database or CRM changes. Real Telegram Desktop verification remains required.
+
+## v276 — Mobile UI stabilization
+- Settings and fullscreen controls placed in normal layout flow instead of overlaying content.
+- Fullscreen sheets respect native safe areas and visual viewport changes (keyboard).
+- Compact novel page: chapter list precedes about section; redundant reader padding removed.
+- Backend, CRM and SQL unchanged. 172 Python tests passed, 2 skipped; 32 frontend tests passed. Browser smoke blocked by environment navigation policy; verify on real devices before acceptance.

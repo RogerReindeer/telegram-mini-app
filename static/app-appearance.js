@@ -111,6 +111,13 @@
       tg.onEvent("themeChanged", () => apply());
     }
     window.addEventListener("resize", safeInsets);
+    const viewport = window.visualViewport;
+    function visibleViewport() {
+      if (!viewport) return;
+      root.style.setProperty("--app-visible-height", Math.round(viewport.height) + "px");
+      root.style.setProperty("--app-keyboard-bottom", Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + "px");
+    }
+    if (viewport) { viewport.addEventListener("resize", visibleViewport); viewport.addEventListener("scroll", visibleViewport); visibleViewport(); }
     window.addEventListener("orientationchange", safeInsets);
     window.addEventListener("pageshow", safeInsets);
     try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
@@ -133,7 +140,7 @@
       }
     }
   }
-  window.ZEFIRKI_APPEARANCE = { normalize, siteTheme, apply, initTelegramViewport };
+  window.ZEFIRKI_APPEARANCE = { normalize, siteTheme, apply, initTelegramViewport, isNativeFullscreen: () => !!telegram()?.isFullscreen || alreadyFullscreen };
   apply();
   safeInsets();
   document.addEventListener("DOMContentLoaded", () => { apply(); initTelegramViewport(); });

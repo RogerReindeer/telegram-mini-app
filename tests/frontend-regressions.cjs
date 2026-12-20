@@ -403,7 +403,7 @@ test('launcher routes shared chapters, keeps launch fragment and rejects injecte
   assert.equal(target('/').pathname,'/library');
 });
 
-function fullscreenHarness({native = true, browser = true, nativeFails = false, nativeVersion = true} = {}) {
+function fullscreenHarness({native = true, browser = true, nativeFails = false, nativeVersion = true, initiallyFullscreen = false, inheritedFullscreen = false} = {}) {
   const { api, context, node } = harness('settings.js', 'initAppFullscreenButton');
   let enterNative = 0, exitNative = 0, enterBrowser = 0, exitBrowser = 0;
   let click, timers = new Map(), seq = 0;
@@ -422,7 +422,7 @@ function fullscreenHarness({native = true, browser = true, nativeFails = false, 
   };
   if (native) {
     const tg = {
-      platform:'tdesktop', initData:'signed', isFullscreen:false,
+      platform:'tdesktop', initData:'signed', isFullscreen:initiallyFullscreen,
       isVersionAtLeast: () => nativeVersion,
       onEvent(name, fn) { events[name] = fn; },
       requestFullscreen() {
@@ -430,13 +430,14 @@ function fullscreenHarness({native = true, browser = true, nativeFails = false, 
         if (nativeFails) { events.fullscreenFailed({error:'UNSUPPORTED'}); return; }
         this.isFullscreen = true; events.fullscreenChanged();
       },
-      exitFullscreen() { exitNative++; this.isFullscreen = false; events.fullscreenChanged(); },
+      exitFullscreen() { exitNative++; this.isFullscreen = false; context.window.ZEFIRKI_APPEARANCE = undefined; events.fullscreenChanged(); },
     };
     context.window.Telegram = {WebApp:tg};
   }
   context.window.setTimeout = cb => { timers.set(++seq, cb); return seq; };
   context.window.clearTimeout = id => timers.delete(id);
   context.window.alert = () => {};
+  if (inheritedFullscreen) context.window.ZEFIRKI_APPEARANCE = {isNativeFullscreen: () => true};
   api.initAppFullscreenButton();
   return { button, click: () => click(), counts: () => [enterNative, exitNative, enterBrowser, exitBrowser] };
 }
@@ -539,3 +540,15 @@ test('desktop automatically requests fullscreen once', () => {
   assert.equal(classes.has('tg-app-fullscreen'), false);
 });
 
+
+ test('desktop already fullscreen on launch exits on first click and reenters', async () => {
+  for (const opts of [{initiallyFullscreen:true},{inheritedFullscreen:true}]) {
+    const h = fullscreenHarness(opts);
+    assert.equal(h.button['aria-pressed'], 'true');
+    await h.click();
+    assert.deepEqual(h.counts(), [0,1,0,0]);
+    assert.equal(h.button['aria-pressed'], 'false');
+    await h.click();
+    assert.deepEqual(h.counts(), [1,1,0,0]);
+  }
+});

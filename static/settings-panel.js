@@ -376,7 +376,7 @@
       button.setAttribute("aria-label", "Открыть настройки");
       button.textContent = "⚙";
       button.addEventListener("click", function () { openSheet("app"); });
-      document.body.appendChild(button);
+      (document.querySelector(".library-actions") || document.body).appendChild(button);
     }
     if (document.body.classList.contains("page-chapter") && !document.querySelector("[data-zb-reader-settings]")) {
       const button = document.createElement("button");
