@@ -75,7 +75,7 @@
   let fullscreenUnsupported = false;
   function safeInsets() {
     const tg = telegram();
-    const fullscreen = !!tg?.isFullscreen || alreadyFullscreen;
+    const fullscreen = isDesktop(tg) && window.ZEFIRKI_FULLSCREEN ? window.ZEFIRKI_FULLSCREEN.active() : !!tg?.isFullscreen || alreadyFullscreen;
     const reserve = fullscreen || (isIOS(tg) && fullscreenPending);
     root.classList.toggle("tg-app-fullscreen", reserve);
     root.classList.toggle("tg-app-ios-fullscreen", reserve && isIOS(tg));
@@ -123,6 +123,12 @@
     try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
     if (!isIOS(tg) && !isDesktop(tg)) return;
     try { if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand(); } catch (_) {}
+    if (isDesktop(tg) && window.ZEFIRKI_FULLSCREEN) {
+      window.ZEFIRKI_FULLSCREEN.subscribe(safeInsets);
+      window.ZEFIRKI_FULLSCREEN.auto();
+      safeInsets();
+      return;
+    }
     if (isDesktop(tg) && desktopOptOut(tg)) return;
     if (!canFullscreen(tg)) { fullscreenPending = false; safeInsets(); return; }
     function request() {

@@ -123,3 +123,7 @@ Desktop fullscreen requested only by the application, not the launcher. Toggle u
 ## v278 — fullscreen SDK recovery
 
 Restores desktop launcher fullscreen request, uses public Telegram SDK methods, and avoids browser fullscreen fallback inside Telegram. Native window behavior requires live client verification.
+
+## v279 — shared desktop fullscreen controller
+
+Launcher and reader use the same SDK controller. Confirmed state is handed across launcher navigation; manual exit survives page changes. Native failures do not trigger browser fallback or modal alerts. Real Telegram Desktop verification is required. Deploy both launcher and backend.

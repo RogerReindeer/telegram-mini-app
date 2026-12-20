@@ -1044,6 +1044,21 @@
       return;
     }
 
+    const controller = window.ZEFIRKI_FULLSCREEN;
+    if (controller?.embedded) {
+      const update = () => {
+        const active = controller.active();
+        button.hidden = !controller.supported;
+        button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="' + (active ? 'M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4' : 'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5') + '"/></svg>';
+        button.title = active ? "Выйти из полноэкранного режима" : "Открыть на весь экран";
+        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-pressed", String(active));
+      };
+      controller.subscribe(update);
+      button.addEventListener("click", () => controller.toggle());
+      update();
+      return;
+    }
     const telegram = getTelegramWebApp();
     const page = document.documentElement;
     const browserRequest = page.requestFullscreen || page.webkitRequestFullscreen;

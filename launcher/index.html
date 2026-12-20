@@ -10,6 +10,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; connect-src https://telegram-mini-app-fwq0.onrender.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Загрузка</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/fullscreen.js"></script>
   <style>
     :root {
       color-scheme: light;
@@ -80,11 +81,11 @@
           if (tg) {
             tg.ready();
             if (typeof tg.expand === "function" && !tg.isExpanded) tg.expand();
-            if (!autoFullscreenRequested && (tg.platform === "ios" || (["tdesktop", "macos", "weba", "webk", "web", "unigram"].includes(tg.platform) && !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || ""))) && typeof tg.requestFullscreen === "function"
-                && (!tg.isVersionAtLeast || tg.isVersionAtLeast("8.0"))) {
+            if (tg.platform === "ios" && !autoFullscreenRequested && typeof tg.requestFullscreen === "function" && (!tg.isVersionAtLeast || tg.isVersionAtLeast("8.0"))) {
               autoFullscreenRequested = true;
               if (!tg.isFullscreen) tg.requestFullscreen();
             }
+            window.ZEFIRKI_FULLSCREEN?.auto();
             const accent = tg.themeParams && tg.themeParams.button_color;
             if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
               document.documentElement.style.setProperty("--loader-accent", accent);
@@ -143,7 +144,12 @@
         }
         if (window.location.origin === BACKEND_ORIGIN) target.searchParams.set("__reader_boot", "1");
         const fragment = telegramLaunchFragment();
-        if (fragment) target.hash = fragment;
+        if (fragment) {
+          const params = new URLSearchParams(fragment);
+          const state = window.ZEFIRKI_FULLSCREEN?.confirmed();
+          if (state === true) params.set("zefirkiFullscreen", "1");
+          target.hash = params.toString();
+        }
         return target.toString();
       }
 

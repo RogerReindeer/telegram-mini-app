@@ -554,3 +554,27 @@ test('native bridge exits inherited fullscreen even when SDK initially reports f
   assert.deepEqual(h.counts(), [1,1,0,0]);
   assert.equal(h.button['aria-pressed'], 'true');
 });
+
+test('shared fullscreen controller uses same SDK for auto, exit and reentry across navigation', () => {
+  const source = fs.readFileSync(path.join(__dirname,'../static/fullscreen.js'),'utf8');
+  const storage = new Map(), calls = [];
+  function boot(hash='', initial=false) {
+    const events = {};
+    const tg = {platform:'tdesktop',initData:'signed',isFullscreen:initial,isVersionAtLeast:()=>true,
+      onEvent(name,fn){events[name]=fn;},requestFullscreen(){calls.push('enter');},exitFullscreen(){calls.push('exit');}};
+    const window = {Telegram:{WebApp:tg},location:{hash},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setTimeout:()=>1,clearTimeout(){}};
+    vm.runInNewContext(source,{window,navigator:{userAgent:'Desktop'},URLSearchParams,console});
+    return {controller:window.ZEFIRKI_FULLSCREEN,tg,events};
+  }
+  let h=boot(); h.controller.auto(); assert.deepEqual(calls,['enter']);
+  h.tg.isFullscreen=true; h.events.fullscreenChanged();
+  h=boot(); h.controller.auto(); assert.equal(h.controller.active(),true);
+  h.controller.toggle(); assert.deepEqual(calls,['enter','exit']);
+  h.events.fullscreenChanged(); assert.equal(h.controller.active(),false);
+  h=boot('#zefirkiFullscreen=1'); h.controller.auto(); assert.equal(h.controller.active(),false);
+  h.controller.toggle(); assert.deepEqual(calls,['enter','exit','enter']);
+  h.tg.isFullscreen=true; h.events.fullscreenChanged(); assert.equal(h.controller.active(),true);
+});
+test('launcher and reader ship identical fullscreen controller', () => {
+  assert.equal(fs.readFileSync(path.join(__dirname,'../static/fullscreen.js'),'utf8'),fs.readFileSync(path.join(__dirname,'../launcher/fullscreen.js'),'utf8'));
+});
